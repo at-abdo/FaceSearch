@@ -1,0 +1,31 @@
+FACE SEARCH pour LINUX / for LINUX
+===================================
+
+FRANCAIS
+--------
+1. Extraire l'archive :   tar xzf FaceSearch-linux.tar.gz
+2. Une seule fois, installer Python avec Tkinter (si ce n'est pas deja fait) :
+      Ubuntu / Debian / Mint :  sudo apt install python3 python3-venv python3-tk
+      Fedora :                  sudo dnf install python3 python3-tkinter
+      Arch / Manjaro :          sudo pacman -S python tk
+3. Lancer :                ./FaceSearch/face-search.sh
+   Le 1er lancement telecharge les bibliotheques (~100 Mo, Internet necessaire une fois).
+   Les lancements suivants sont immediats.
+4. (Optionnel) Ajouter au menu des applications :  ./FaceSearch/add-to-menu.sh
+
+L'application s'ouvre dans sa propre fenetre si Chrome, Chromium, Edge ou Brave est installe,
+sinon dans le navigateur par defaut.
+
+Utilisation : identique a Windows.
+   Remove = retire la photo des resultats seulement (le fichier reste).
+   Delete = met la photo a la Corbeille (restaurable).
+Tout se fait sur le PC, aucune photo n'est envoyee sur Internet.
+
+
+ENGLISH
+-------
+1. tar xzf FaceSearch-linux.tar.gz
+2. Once: sudo apt install python3 python3-venv python3-tk   (see above for other distros)
+3. ./FaceSearch/face-search.sh   (first start downloads ~100 MB of libraries)
+4. Optional: ./FaceSearch/add-to-menu.sh   adds it to the applications menu.
+Remove = take out of the results only. Delete = move the file to the Trash.

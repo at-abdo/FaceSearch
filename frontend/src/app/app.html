@@ -1,0 +1,320 @@
+<div class="shell">
+  <!-- ============================================================ SIDEBAR -->
+  <aside class="side">
+    <header class="brand">
+      <img class="logo" src="icon.svg" alt="" width="44" height="44" />
+      <div>
+        <h1>Face Search</h1>
+        <p>{{ t('Find every photo of someone') }}</p>
+      </div>
+    </header>
+
+    <div class="steps">
+      <!-- Step 1: face -->
+      <section class="step" [class.done]="refs().length">
+        <div class="step-head">
+          <span class="num">@if (refs().length) { <app-icon name="check" [size]="13" [stroke]="3" /> } @else { 1 }</span>
+          <h2>{{ t('Who are you looking for?') }}</h2>
+        </div>
+        <div class="faces">
+          @for (r of refs(); track r.id) {
+            <div class="face" [title]="r.name">
+              <img [src]="api.refFaceUrl(r.id)" alt="" />
+              <button class="face-x" (click)="removeRef(r.id)" [attr.aria-label]="t('Remove')">
+                <app-icon name="x" [size]="11" [stroke]="3" />
+              </button>
+            </div>
+          }
+          <button class="face add" (click)="pickRefs()" [disabled]="addingRef()" [title]="t('Add a face photo')"
+                  [attr.aria-label]="t('Add a face photo')">
+            @if (addingRef()) { <span class="spinner"></span> } @else { <app-icon name="plus" [size]="20" /> }
+          </button>
+        </div>
+        <p class="hint">
+          {{ refs().length ? t('Add 2–3 different photos for better results.') : t('Click + or drop a clear photo of the face here.') }}
+        </p>
+        <input id="ref-file" type="file" accept="image/*" multiple hidden (change)="onFileInput($event)" />
+      </section>
+
+      <!-- Step 2: folder -->
+      <section class="step" [class.done]="folder()">
+        <div class="step-head">
+          <span class="num">@if (folder()) { <app-icon name="check" [size]="13" [stroke]="3" /> } @else { 2 }</span>
+          <h2>{{ t('Where should I look?') }}</h2>
+        </div>
+        <button class="folder-card" (click)="pickFolder()" [class.unset]="!folder()">
+          <span class="folder-ico"><app-icon name="folder" [size]="20" /></span>
+          <span class="folder-txt">
+            @if (folder()) {
+              <strong>{{ folderName() }}</strong>
+              <small [title]="folder()">{{ folder() }}</small>
+            } @else {
+              <strong>{{ t('Choose a folder') }}</strong>
+            }
+          </span>
+          @if (folder()) { <span class="folder-change">{{ t('Change') }}</span> }
+        </button>
+        @if (editingPath() || !dialogsOk()) {
+          <input class="path-input" [value]="folderInput()" (input)="folderInput.set($any($event.target).value)"
+                 (keydown.enter)="applyFolder()" (blur)="applyFolder()" [placeholder]="t('Type or paste a folder path')" />
+        } @else {
+          <button class="link small" (click)="editingPath.set(true)">{{ t('Or paste a folder path, then press Enter') }}</button>
+        }
+        <label class="switch">
+          <input type="checkbox" [checked]="recursive()" (change)="recursive.set($any($event.target).checked)" />
+          <span class="track"><span class="knob"></span></span>
+          {{ t('Include subfolders') }}
+        </label>
+      </section>
+
+      <!-- Step 3: search -->
+      <section class="step">
+        <div class="step-head">
+          <span class="num">3</span>
+          <h2>{{ t('Search') }}</h2>
+        </div>
+        @if (scanning()) {
+          <button class="btn big stop" (click)="stop()"><app-icon name="stop" /> {{ t('Stop') }}</button>
+        } @else {
+          <button class="btn big primary" (click)="search()" [disabled]="!!searchBlocker()">
+            <app-icon name="search" [stroke]="2.2" /> {{ hasSearched() ? t('Search again') : t('Search photos') }}
+          </button>
+          @if (searchBlocker()) { <p class="hint center">{{ searchBlocker() }}</p> }
+        }
+      </section>
+    </div>
+
+    <footer class="side-foot">
+      <div class="privacy"><app-icon name="shield" [size]="16" /> {{ t('100% private — nothing leaves this computer.') }}</div>
+      <div class="prefs">
+        <div class="seg" role="group" [attr.aria-label]="t('Language')">
+          <button [class.on]="lang() === 'en'" (click)="lang.set('en')">EN</button>
+          <button [class.on]="lang() === 'fr'" (click)="lang.set('fr')">FR</button>
+        </div>
+        <button class="icon-btn" (click)="cycleTheme()" [title]="t('Theme') + ': ' + t(theme() === 'auto' ? 'Auto' : theme() === 'light' ? 'Light' : 'Dark')">
+          <app-icon [name]="themeIcon()" />
+        </button>
+      </div>
+    </footer>
+  </aside>
+
+  <!-- ============================================================ MAIN -->
+  <main class="main">
+    <header class="toolbar">
+      <div class="title">
+        <h2>{{ t('Results') }}</h2>
+        @if (hasSearched()) { <span class="count">{{ num(visible().length) }}</span> }
+      </div>
+
+      @if (hasSearched()) {
+        <div class="strict" [title]="t('Match strictness')">
+          <span>{{ t('Loose') }}</span>
+          <input type="range" min="0.25" max="0.6" step="0.01" [value]="threshold()" (input)="setThreshold($event)"
+                 [attr.aria-label]="t('Match strictness')" />
+          <span>{{ t('Strict') }}</span>
+        </div>
+        <div class="seg icons" role="group" [attr.aria-label]="t('Thumbnail size')">
+          <button [class.on]="density() === 's'" (click)="density.set('s')"><app-icon name="gridS" [size]="16" /></button>
+          <button [class.on]="density() === 'm'" (click)="density.set('m')"><app-icon name="gridM" [size]="16" /></button>
+          <button [class.on]="density() === 'l'" (click)="density.set('l')"><app-icon name="gridL" [size]="16" /></button>
+        </div>
+        <div class="spacer"></div>
+        <button class="btn" (click)="copy('pick')" [disabled]="!visible().length || copying() || scanning()">
+          <app-icon name="copy" [size]="16" /> {{ t('Copy to…') }}
+        </button>
+        <button class="btn primary" (click)="copy('matched')" [disabled]="!visible().length || copying() || scanning()">
+          @if (copying()) { <span class="spinner light"></span> {{ t('Copying…') }} }
+          @else { <app-icon name="folder" [size]="16" /> {{ t("Copy to 'matched' folder") }} }
+        </button>
+      }
+    </header>
+
+    @if (scanning()) {
+      <div class="progress-card">
+        <div class="progress-top">
+          <span class="pulse"></span>
+          @if (status().phase === 'listing') {
+            <strong>{{ t('Looking for photos…') }}</strong>
+          } @else {
+            <strong>{{ t('Scanning {a} of {b} new photos', { a: num(status().processed), b: num(status().todo) }) }}</strong>
+          }
+          <span class="spacer"></span>
+          <span class="found">{{ t('{n} matches so far', { n: num(visible().length) }) }}</span>
+        </div>
+        <div class="bar"><div class="fill" [style.width.%]="progress()" [class.indeterminate]="status().phase === 'listing'"></div></div>
+        @if (status().phase === 'scanning') {
+          <div class="progress-sub">
+            @if (status().rate) { <span>{{ t('{n} photos/s', { n: num(status().rate) }) }}</span> }
+            @if (status().eta) { <span>{{ t('about {t} left', { t: fmtTime(status().eta) }) }}</span> }
+            @if (status().cached) { <span>{{ t('{n} already known', { n: num(status().cached) }) }}</span> }
+          </div>
+        }
+      </div>
+    }
+
+    @if (status().phase === 'done' && status().stopped) {
+      <div class="notice"><app-icon name="info" [size]="16" /> {{ t('Search stopped — showing what was found so far.') }}</div>
+    }
+    @if (status().phase === 'error') {
+      <div class="notice err"><app-icon name="alert" [size]="16" /> {{ status().error }}</div>
+    }
+    @if (removedCount()) {
+      <div class="notice">
+        <app-icon name="minus" [size]="16" /> {{ t('{n} removed from results', { n: removedCount() }) }}
+        <button class="link" (click)="restoreRemoved()">{{ t('Restore') }}</button>
+      </div>
+    }
+
+    <div class="scroller" (scroll)="onScroll($event)">
+      @if (!hasSearched()) {
+        <div class="empty welcome">
+          <img class="hero-logo" src="icon.svg" alt="" width="112" height="112" />
+          <h3>{{ t('Ready when you are') }}</h3>
+          <p>{{ t('Add a face, choose a folder, then search. Matching photos appear here as they are found.') }}</p>
+          <ol class="how">
+            <li><span><app-icon name="user" [size]="18" /></span>{{ t('Add the face') }}</li>
+            <li><span><app-icon name="folder" [size]="18" /></span>{{ t('Pick the folder') }}</li>
+            <li><span><app-icon name="sparkle" [size]="18" /></span>{{ t('Search & review') }}</li>
+          </ol>
+        </div>
+      } @else if (!visible().length) {
+        <div class="empty">
+          @if (scanning()) {
+            <span class="spinner big"></span>
+            <h3>{{ t('Searching…') }}</h3>
+          } @else {
+            <div class="hero-ico muted"><app-icon name="image" [size]="40" [stroke]="1.6" /></div>
+            <h3>{{ t('No matching photos') }}</h3>
+            <p>{{ t('Try moving the slider towards “Loose”, or add more photos of the face.') }}</p>
+          }
+        </div>
+      } @else {
+        <div class="grid" [class]="'grid d-' + density()" [class.selecting]="selCount() > 0">
+          @for (it of shown(); track it.id; let i = $index) {
+            <article class="card" [class.sel]="isSel(it.id)" (click)="onCardClick($event, i)" tabindex="0"
+                     (keydown.enter)="onCardClick($any($event), i)">
+              <div class="thumb">
+                <img [src]="api.imageUrl(it.id)" loading="lazy" decoding="async" alt="" [style.object-position]="facePos(it)" />
+                <button class="check" (click)="toggleSel($event, i)" [attr.aria-label]="t('Select')" [attr.aria-pressed]="isSel(it.id)">
+                  <app-icon name="check" [size]="13" [stroke]="3" />
+                </button>
+                <span class="badge" [class]="'badge ' + level(it.score)" [title]="t('Match score') + ': ' + it.score.toFixed(2)">
+                  {{ levelLabel(it.score) }}
+                </span>
+                <div class="actions">
+                  <button (click)="cardAction($event, 'remove', it)" [title]="t('Not this person — remove from results')">
+                    <app-icon name="minus" [size]="16" />
+                  </button>
+                  <button (click)="cardAction($event, 'reveal', it)" [title]="t('Show in folder')">
+                    <app-icon name="external" [size]="16" />
+                  </button>
+                  <button class="danger" (click)="cardAction($event, 'delete', it)" [title]="t('Delete')">
+                    <app-icon name="trash" [size]="16" />
+                  </button>
+                </div>
+              </div>
+              <div class="meta">
+                <span class="name" [title]="it.name">{{ it.name }}</span>
+                <span class="sub">{{ it.folder || t('main folder') }}</span>
+              </div>
+            </article>
+          }
+        </div>
+      }
+    </div>
+
+    <!-- floating selection bar -->
+    @if (selCount()) {
+      <div class="selbar">
+        <strong>{{ t('{n} selected', { n: selCount() }) }}</strong>
+        <button class="link" (click)="selectAll()">{{ t('Select all') }}</button>
+        <button class="link" (click)="clearSel()">{{ t('Clear selection') }}</button>
+        <span class="sep"></span>
+        <button class="btn ghost-light" (click)="removeSelected()"><app-icon name="minus" [size]="16" /> {{ t('Remove from results') }}</button>
+        <button class="btn danger" (click)="deleteSelected()"><app-icon name="trash" [size]="16" /> {{ t('Delete') }}</button>
+      </div>
+    }
+  </main>
+</div>
+
+<!-- ============================================================ VIEWER -->
+@if (current(); as cur) {
+  <div class="viewer" (click)="viewer.set(null)">
+    <div class="viewer-top" (click)="$event.stopPropagation()">
+      <div class="viewer-title">
+        <strong>{{ cur.name }}</strong>
+        <small>{{ cur.folder || t('main folder') }} · {{ t('{a} of {b}', { a: (viewer() ?? 0) + 1, b: visible().length }) }}</small>
+      </div>
+      <span class="badge" [class]="'badge ' + level(cur.score)">{{ levelLabel(cur.score) }}</span>
+      <span class="viewer-faces">{{ cur.faces === 1 ? t('1 face in this photo') : t('{n} faces in this photo', { n: cur.faces }) }}</span>
+      <span class="spacer"></span>
+      <button class="btn ghost-light" (click)="remove([cur.id])"><app-icon name="minus" [size]="16" /> {{ t('Remove') }}</button>
+      <button class="btn ghost-light" (click)="reveal(cur)"><app-icon name="external" [size]="16" /> {{ t('Show in folder') }}</button>
+      <button class="btn danger" (click)="askDelete([cur.id])"><app-icon name="trash" [size]="16" /> {{ t('Delete') }}</button>
+      <button class="icon-btn light" (click)="viewer.set(null)" [attr.aria-label]="t('Close')"><app-icon name="x" /></button>
+    </div>
+    <div class="viewer-stage">
+      <button class="nav prev" (click)="step(-1); $event.stopPropagation()" [attr.aria-label]="t('Previous')"><app-icon name="left" [size]="26" /></button>
+      <div class="viewer-img" (click)="$event.stopPropagation()">
+        @for (c of [cur]; track c.id) {
+          <img [src]="api.imageUrl(c.id, 'full')" alt="" />
+          <div class="facebox" [style.left.%]="c.box[0] * 100" [style.top.%]="c.box[1] * 100"
+               [style.width.%]="c.box[2] * 100" [style.height.%]="c.box[3] * 100"></div>
+        }
+      </div>
+      <button class="nav next" (click)="step(1); $event.stopPropagation()" [attr.aria-label]="t('Next')"><app-icon name="right" [size]="26" /></button>
+    </div>
+    <div class="viewer-hint">{{ t('← → browse · Del delete · R remove · Esc close') }}</div>
+  </div>
+}
+
+<!-- ============================================================ CONFIRM DELETE -->
+@if (confirm(); as c) {
+  <div class="modal-back" (click)="confirm.set(null)">
+    <div class="modal" role="alertdialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="modal-ico"><app-icon name="trash" [size]="22" /></div>
+      <h3>{{ c.ids.length === 1 ? t('Delete this photo?') : t('Delete {n} photos?', { n: c.ids.length }) }}</h3>
+      <div class="modal-thumbs">
+        @for (it of confirmItems().slice(0, 5); track it.id) {
+          <img [src]="api.imageUrl(it.id)" alt="" [style.object-position]="facePos(it)" />
+        }
+        @if (confirmItems().length > 5) { <span class="more">+{{ confirmItems().length - 5 }}</span> }
+      </div>
+      <p>
+        {{ c.ids.length === 1 ? t('It will be moved to the {trash}. You can restore it from there.', { trash: trash() })
+                              : t('They will be moved to the {trash}. You can restore them from there.', { trash: trash() }) }}
+      </p>
+      <div class="modal-actions">
+        <button class="btn" (click)="confirm.set(null)">{{ t('Cancel') }}</button>
+        <button class="btn danger solid" (click)="confirmDelete()" [disabled]="deleting()">
+          @if (deleting()) { <span class="spinner light"></span> } @else { <app-icon name="trash" [size]="16" /> }
+          {{ t('Move to {trash}', { trash: trash() }) }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- ============================================================ DROP OVERLAY / TOASTS -->
+@if (dragOver()) {
+  <div class="drop">
+    <div class="drop-box"><app-icon name="upload" [size]="34" /><span>{{ t('Drop photos to add them as the face to find') }}</span></div>
+  </div>
+}
+
+@if (!connected()) {
+  <div class="offline"><app-icon name="alert" [size]="16" /> {{ t('Lost connection to Face Search. Restart the app.') }}</div>
+}
+
+<div class="toasts" aria-live="polite">
+  @for (tst of toasts(); track tst.id) {
+    <div class="toast" [class]="'toast ' + tst.kind">
+      <app-icon [name]="tst.kind === 'err' ? 'alert' : tst.kind === 'ok' ? 'check' : 'info'" [size]="16" />
+      <span class="toast-text">{{ tst.text }}</span>
+      @if (tst.action; as a) {
+        <button class="link" (click)="a.run(); dismiss(tst.id)">{{ a.label }}</button>
+      }
+      <button class="toast-x" (click)="dismiss(tst.id)" [attr.aria-label]="t('Close')"><app-icon name="x" [size]="14" /></button>
+    </div>
+  }
+</div>

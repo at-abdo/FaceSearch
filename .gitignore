@@ -1,0 +1,23 @@
+# Build output (made by build.bat - never commit it)
+/dist/
+/build/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Files the app writes at run time
+face_search_error.log
+.facesearch_cache.pkl
+.facesearch_cache.pkl.tmp
+.facesearch_output
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Old local copy that your current Start menu/Desktop shortcuts still use
+/portable/
