@@ -1,10 +1,12 @@
-import { Component, computed, effect, inject, OnDestroy, OnInit, signal } from '@angular/core';
-import { Api, Item, Ref, Status } from './api';
+import { Component, computed, effect, ElementRef, inject, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { Api, Category, Item, Library, Photo, RecentFace, Ref, Sel, Status } from './api';
 import { Icon } from './icon';
 import { Lang, translate } from './i18n';
 
 type Density = 's' | 'm' | 'l';
 type Theme = 'auto' | 'light' | 'dark';
+export type Page = 'search' | 'favorites' | 'categories' | 'about';
 
 interface Toast {
   id: number;
@@ -14,6 +16,16 @@ interface Toast {
 }
 
 const PAGE = 240;
+
+interface CameraState {
+  phase: 'starting' | 'live' | 'shot' | 'error';
+  error?: string;
+  /** captured photo (object URL) */
+  shot?: string;
+  busy?: boolean;
+  /** number of cameras on this computer */
+  devices: number;
+}
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -33,13 +45,16 @@ function save(key: string, value: unknown) {
 
 @Component({
   selector: 'app-root',
-  imports: [Icon],
+  imports: [Icon, NgTemplateOutlet],
   templateUrl: './app.html',
   host: {
     '(window:keydown)': 'onKey($event)',
     '(window:dragover)': 'onDragOver($event)',
     '(window:dragleave)': 'onDragLeave($event)',
     '(window:drop)': 'onDrop($event)',
+    '(document:click)': 'addMenu.set(false)',
+    '(window:resize)': 'addMenu.set(false)',
+    '(window:hashchange)': 'readHash()',
   },
 })
 export class App implements OnInit, OnDestroy {
@@ -51,7 +66,15 @@ export class App implements OnInit, OnDestroy {
   readonly density = signal<Density>(load('density', 'm'));
   readonly threshold = signal<number>(load('threshold', 0.4));
 
+  // ---------------------------------------------------------------- pages
+  readonly page = signal<Page>('search');
+  /** open category (on the Categories page) */
+  readonly openCat = signal<string | null>(null);
+
   // ---------------------------------------------------------------- server state
+  readonly lib = signal<Library>({ items: {}, favorites: [], categories: [] });
+  readonly appVersion = signal('');
+  readonly dataDir = signal('');
   readonly refs = signal<Ref[]>([]);
   readonly folder = signal('');
   readonly folderInput = signal('');
@@ -74,6 +97,21 @@ export class App implements OnInit, OnDestroy {
   readonly deleting = signal(false);
   readonly dragOver = signal(false);
   readonly connected = signal(true);
+  /** "add to category" picker, for these result/saved-photo ids */
+  readonly catPicker = signal<{ ids: number[] } | null>(null);
+  readonly newCatName = signal('');
+  /** create / rename category dialog */
+  readonly nameDialog = signal<{ mode: 'create' | 'rename'; id?: string; value: string } | null>(null);
+  readonly catDelete = signal<Category | null>(null);
+  readonly addMenu = signal(false);
+  readonly menuPos = signal({ top: 0, left: 0 });
+  readonly recentOpen = signal(false);
+  readonly recentList = signal<RecentFace[]>([]);
+  readonly camera = signal<CameraState | null>(null);
+  private readonly video = viewChild<ElementRef<HTMLVideoElement>>('camVideo');
+  private stream: MediaStream | null = null;
+  private shotBlob: Blob | null = null;
+  private camIndex = 0;
   private lastClicked = -1;
   private toastId = 0;
   private resultsVersion = -1;
@@ -109,16 +147,26 @@ export class App implements OnInit, OnDestroy {
     const f = this.folder();
     return f.split(/[\\/]/).filter(Boolean).pop() || f;
   });
+  readonly favSet = computed(() => new Set(this.lib().favorites));
+  readonly favPhotos = computed(() => this.photosFor(this.lib().favorites));
+  readonly category = computed(() => this.lib().categories.find((c) => c.id === this.openCat()) ?? null);
+  readonly catPhotos = computed(() => this.photosFor(this.category()?.keys ?? []));
+  /** photos the viewer browses through: depends on the page */
+  readonly viewerList = computed<Photo[]>(() => {
+    const p = this.page();
+    return p === 'favorites' ? this.favPhotos() : p === 'categories' ? this.catPhotos() : this.visible();
+  });
   readonly current = computed(() => {
     const i = this.viewer();
-    return i === null ? null : (this.visible()[i] ?? null);
+    return i === null ? null : (this.viewerList()[i] ?? null);
   });
   readonly confirmItems = computed(() => {
     const c = this.confirm();
     if (!c) return [];
-    const byId = new Map(this.items().map((it) => [it.id, it]));
-    return c.ids.map((id) => byId.get(id)).filter((x): x is Item => !!x);
+    const byId = new Map<number, Photo>([...this.items(), ...this.viewerList()].map((it) => [it.id, it]));
+    return c.ids.map((id) => byId.get(id)).filter((x): x is Photo => !!x);
   });
+  readonly navCounts = computed(() => ({ favorites: this.lib().favorites.length, categories: this.lib().categories.length }));
 
   constructor() {
     effect(() => save('lang', this.lang()));
@@ -133,10 +181,19 @@ export class App implements OnInit, OnDestroy {
     effect(() => {
       document.documentElement.lang = this.lang();
     });
+    // attach the camera stream once the <video> exists
+    effect(() => {
+      const v = this.video()?.nativeElement;
+      if (v && this.camera()?.phase === 'live' && this.stream && v.srcObject !== this.stream) {
+        v.srcObject = this.stream;
+        v.play().catch(() => {});
+      }
+    });
   }
 
   // ---------------------------------------------------------------- lifecycle
   async ngOnInit() {
+    this.readHash();
     try {
       const s = await this.api.state();
       this.refs.set(s.refs);
@@ -145,7 +202,10 @@ export class App implements OnInit, OnDestroy {
       this.recursive.set(s.recursive);
       this.trashName.set(s.trashName);
       this.dialogsOk.set(s.dialogs);
+      this.appVersion.set(s.appVersion);
+      this.dataDir.set(s.dataDir);
       this.status.set(s);
+      await this.loadLibrary();
       if (s.phase !== 'idle') await this.fetchResults();
     } catch (e) {
       this.connected.set(false);
@@ -155,6 +215,7 @@ export class App implements OnInit, OnDestroy {
 
   ngOnDestroy() {
     clearTimeout(this.timer);
+    this.stopStream();
   }
 
   private schedule(ms: number) {
@@ -185,6 +246,168 @@ export class App implements OnInit, OnDestroy {
     this.items.set(r.items);
   }
 
+  // ---------------------------------------------------------------- pages
+  go(page: Page, cat: string | null = null) {
+    location.hash = page === 'search' ? '' : cat ? `/${page}/${cat}` : `/${page}`;
+    this.readHash();
+  }
+
+  readHash() {
+    const [, p, cat] = (location.hash.replace(/^#/, '') || '/search').split('/');
+    const page: Page = (['search', 'favorites', 'categories', 'about'] as Page[]).includes(p as Page) ? (p as Page) : 'search';
+    if (page !== this.page() || (cat ?? null) !== this.openCat()) this.viewer.set(null);
+    this.page.set(page);
+    this.openCat.set(page === 'categories' ? (cat ?? null) : null);
+    this.addMenu.set(false);
+    if (page === 'favorites' || page === 'categories') this.loadLibrary();
+  }
+
+  // ---------------------------------------------------------------- favorites & categories
+  async loadLibrary() {
+    try {
+      this.lib.set(await this.api.library());
+    } catch {
+      /* keep the previous one */
+    }
+  }
+
+  private photosFor(keys: string[]): Photo[] {
+    const items = this.lib().items;
+    return keys.map((k) => items[k]).filter((x) => !!x);
+  }
+
+  isFav(p: Photo) {
+    return this.favSet().has(p.key);
+  }
+
+  async toggleFav(p: Photo, ev?: Event) {
+    ev?.stopPropagation();
+    const on = !this.isFav(p);
+    try {
+      this.lib.set(await this.api.favorite({ ids: [p.id] }, on));
+      if (this.page() === 'favorites') this.fixViewer();
+      this.toast(on ? 'ok' : 'info', on ? this.t('Added to favorites') : this.t('Removed from favorites'),
+        on ? undefined : { label: this.t('Undo'), run: () => this.api.favorite({ ids: [p.id] }, true).then((l) => this.lib.set(l)) });
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async favoriteSelected() {
+    const ids = this.selectedIds();
+    if (!ids.length) return;
+    try {
+      this.lib.set(await this.api.favorite({ ids }, true));
+      this.toast('ok', this.t('{n} added to favorites', { n: ids.length }), { label: this.t('Open'), run: () => this.go('favorites') });
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  openCatPicker(ids: number[], ev?: Event) {
+    ev?.stopPropagation();
+    if (!ids.length) return;
+    this.newCatName.set('');
+    this.catPicker.set({ ids });
+  }
+
+  async addToCategory(cat: Category) {
+    const pick = this.catPicker();
+    if (!pick) return;
+    try {
+      const l = await this.api.addToCategory(cat.id, { ids: pick.ids });
+      this.lib.set(l);
+      this.catPicker.set(null);
+      this.afterAdd(cat.id, cat.name, l.added ?? 0);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async createCategoryFromPicker() {
+    const pick = this.catPicker();
+    const name = this.newCatName().trim();
+    if (!pick || !name) return;
+    try {
+      const l = await this.api.createCategory(name, { ids: pick.ids });
+      this.lib.set(l);
+      this.catPicker.set(null);
+      this.afterAdd(l.id!, name, l.added ?? 0);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  private afterAdd(id: string, name: string, added: number) {
+    this.toast('ok', added ? this.t('{n} added to “{name}”', { n: added, name }) : this.t('Already in “{name}”', { name }),
+      { label: this.t('Open'), run: () => this.go('categories', id) });
+  }
+
+  /** true when all the picked photos are already in this category */
+  inCat(cat: Category, ids: number[]) {
+    const keyOf = new Map<number, string>();
+    for (const p of this.items()) keyOf.set(p.id, p.key);
+    for (const p of Object.values(this.lib().items)) keyOf.set(p.id, p.key);
+    const keys = new Set(cat.keys);
+    return ids.length > 0 && ids.every((id) => keys.has(keyOf.get(id) ?? ''));
+  }
+
+  catCover(cat: Category) {
+    return this.photosFor(cat.keys).filter((p) => p.exists).slice(0, 4);
+  }
+
+  async submitName() {
+    const d = this.nameDialog();
+    const name = d?.value.trim();
+    if (!d || !name) return;
+    try {
+      if (d.mode === 'create') {
+        const l = await this.api.createCategory(name);
+        this.lib.set(l);
+        this.nameDialog.set(null);
+        this.go('categories', l.id!);
+      } else {
+        this.lib.set(await this.api.renameCategory(d.id!, name));
+        this.nameDialog.set(null);
+      }
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async confirmCatDelete() {
+    const c = this.catDelete();
+    if (!c) return;
+    try {
+      this.lib.set(await this.api.deleteCategory(c.id));
+      this.catDelete.set(null);
+      this.toast('info', this.t('Category “{name}” deleted. The photos were not touched.', { name: c.name }));
+      if (this.openCat() === c.id) this.go('categories');
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async removeFromCat(p: Photo, ev?: Event) {
+    ev?.stopPropagation();
+    const cat = this.category();
+    if (!cat) return;
+    try {
+      this.lib.set(await this.api.removeFromCategory(cat.id, [p.key]));
+      this.fixViewer();
+      this.toast('info', this.t('Removed from “{name}”', { name: cat.name }), {
+        label: this.t('Undo'),
+        run: () => this.api.addToCategory(cat.id, { keys: [p.key] }).then((l) => this.lib.set(l)),
+      });
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  openPhoto(index: number) {
+    this.viewer.set(index);
+  }
+
   // ---------------------------------------------------------------- i18n & formatting
   t(key: string, params?: Record<string, string | number>) {
     return translate(this.lang(), key, params);
@@ -207,7 +430,15 @@ export class App implements OnInit, OnDestroy {
     return this.t(l === 'strong' ? 'Strong match' : l === 'good' ? 'Good match' : 'Possible match');
   }
   /** Centre thumbnails on the matched face. */
-  facePos(it: Item) {
+  photosLabel(n: number) {
+    return n === 1 ? this.t('1 photo') : this.t('{n} photos', { n: this.num(n) });
+  }
+  /** last two parts of a folder path */
+  shortFolder(path: string) {
+    const parts = (path || '').split(/[\\/]/).filter(Boolean);
+    return parts.length > 2 ? '…/' + parts.slice(-2).join('/') : path;
+  }
+  facePos(it: Photo) {
     const [x, y, w, h] = it.box;
     return `${Math.round((x + w / 2) * 100)}% ${Math.round((y + h / 2) * 100)}%`;
   }
@@ -226,6 +457,182 @@ export class App implements OnInit, OnDestroy {
   }
 
   // ---------------------------------------------------------------- step 1: faces
+  toggleAddMenu(ev: Event) {
+    ev.stopPropagation();
+    const open = !this.addMenu();
+    if (open) {
+      // the menu floats above everything (the sidebar would cut it off), placed under the + button
+      const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+      this.menuPos.set({ top: r.bottom + 8, left: Math.max(8, Math.min(r.left, window.innerWidth - 284)) });
+    }
+    this.addMenu.set(open);
+    if (open) this.loadRecent();
+  }
+
+  addFrom(source: 'device' | 'camera' | 'recent') {
+    this.addMenu.set(false);
+    if (source === 'device') this.pickRefs();
+    else if (source === 'camera') this.openCamera();
+    else {
+      this.recentOpen.set(true);
+      this.loadRecent();
+    }
+  }
+
+  // ----- recent faces
+  async loadRecent() {
+    try {
+      this.recentList.set((await this.api.recent()).recent);
+    } catch {
+      /* keep the previous list */
+    }
+  }
+
+  async useRecent(r: RecentFace) {
+    if (r.used) return;
+    try {
+      const res = await this.api.useRecent(r.id);
+      this.refs.set(res.refs);
+      // keep the order while the window is open (faces shouldn't jump under the mouse)
+      const used = new Map(res.recent.map((x) => [x.id, x.used]));
+      this.recentList.update((list) => list.map((x) => ({ ...x, used: used.get(x.id) ?? x.used })));
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async forgetRecent(r: RecentFace, ev: Event) {
+    ev.stopPropagation();
+    try {
+      this.recentList.set((await this.api.forgetRecent(r.id)).recent);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async clearRecent() {
+    try {
+      this.recentList.set((await this.api.clearRecent()).recent);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  ago(sec: number) {
+    let v = (sec * 1000 - Date.now()) / 60000; // minutes (negative = past)
+    if (Math.abs(v) < 1) return this.t('just now');
+    const rtf = new Intl.RelativeTimeFormat(this.lang(), { numeric: 'auto' });
+    const steps: [Intl.RelativeTimeFormatUnit, number][] = [['minute', 60], ['hour', 24], ['day', 30], ['month', 12], ['year', Infinity]];
+    for (const [unit, size] of steps) {
+      if (Math.abs(v) < size) return rtf.format(Math.round(v), unit);
+      v /= size;
+    }
+    return '';
+  }
+
+  // ----- camera
+  async openCamera(deviceId?: string) {
+    this.stopStream();
+    this.camera.set({ phase: 'starting', devices: this.camera()?.devices ?? 0 });
+    if (!navigator.mediaDevices?.getUserMedia) {
+      return this.camera.set({ phase: 'error', error: this.t('The camera could not start.'), devices: 0 });
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: deviceId ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 960 } }
+                        : { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } },
+        audio: false,
+      });
+      if (!this.camera()) {          // closed while starting
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      this.stream = stream;
+      const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput').length;
+      this.camera.set({ phase: 'live', devices });
+    } catch (e) {
+      const name = (e as DOMException)?.name;
+      const error =
+        name === 'NotAllowedError' || name === 'SecurityError'
+          ? this.t('Camera access was refused. Click “Allow” when the window asks, and check that Windows lets apps use the camera (Settings › Privacy › Camera).')
+          : name === 'NotFoundError' || name === 'OverconstrainedError'
+            ? this.t('No camera was found on this computer.')
+            : name === 'NotReadableError'
+              ? this.t('The camera is being used by another app. Close it and try again.')
+              : this.t('The camera could not start.');
+      if (this.camera()) this.camera.set({ phase: 'error', error, devices: 0 });
+    }
+  }
+
+  async switchCamera() {
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+    if (cams.length < 2) return;
+    const current = this.stream?.getVideoTracks()[0]?.getSettings().deviceId;
+    const i = Math.max(0, cams.findIndex((c) => c.deviceId === current));
+    this.camIndex = (i + 1) % cams.length;
+    this.openCamera(cams[this.camIndex].deviceId);
+  }
+
+  capture() {
+    const v = this.video()?.nativeElement;
+    const cam = this.camera();
+    if (!v || !cam || cam.phase !== 'live' || !v.videoWidth) return;
+    const c = document.createElement('canvas');
+    c.width = v.videoWidth;
+    c.height = v.videoHeight;
+    c.getContext('2d')!.drawImage(v, 0, 0);
+    c.toBlob(
+      (blob) => {
+        if (!blob || !this.camera()) return;
+        this.shotBlob = blob;
+        this.camera.set({ ...cam, phase: 'shot', shot: URL.createObjectURL(blob), error: undefined });
+      },
+      'image/jpeg',
+      0.92,
+    );
+  }
+
+  retake() {
+    const cam = this.camera();
+    if (!cam) return;
+    if (cam.shot) URL.revokeObjectURL(cam.shot);
+    this.shotBlob = null;
+    this.camera.set({ ...cam, phase: 'live', shot: undefined, error: undefined });
+  }
+
+  async useShot() {
+    const cam = this.camera();
+    if (!cam || !this.shotBlob) return;
+    this.camera.set({ ...cam, busy: true, error: undefined });
+    const stamp = new Date().toLocaleString(this.lang(), { dateStyle: 'short', timeStyle: 'short' });
+    try {
+      const r = await this.api.uploadPhoto(this.shotBlob, `${this.t('Camera photo')} ${stamp}.jpg`);
+      this.refs.set(r.refs);
+      if (r.noFace.length) {
+        this.camera.set({ ...cam, busy: false, error: this.t('No face found in this photo. Try again, closer to the camera.') });
+        return;
+      }
+      this.closeCamera();
+      this.toast('ok', this.t('Face added'));
+    } catch (e) {
+      this.camera.set({ ...cam, busy: false });
+      this.fail(e);
+    }
+  }
+
+  closeCamera() {
+    const cam = this.camera();
+    if (cam?.shot) URL.revokeObjectURL(cam.shot);
+    this.shotBlob = null;
+    this.camera.set(null);
+    this.stopStream();
+  }
+
+  private stopStream() {
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = null;
+  }
+
   async pickRefs() {
     if (!this.dialogsOk()) return document.getElementById('ref-file')?.click();
     this.addingRef.set(true);
@@ -397,6 +804,9 @@ export class App implements OnInit, OnDestroy {
   clearSel() {
     this.selected.set(new Set());
   }
+  selectedIdsPublic() {
+    return this.selectedIds();
+  }
   private selectedIds() {
     const sel = this.selected();
     return this.visible().filter((it) => sel.has(it.id)).map((it) => it.id);
@@ -446,6 +856,7 @@ export class App implements OnInit, OnDestroy {
       this.items.update((list) => list.filter((it) => !gone.has(it.id)));
       this.selected.update((s) => new Set([...s].filter((id) => !gone.has(id))));
       this.fixViewer();
+      if (r.deleted.length) await this.loadLibrary();
       if (r.deleted.length) this.toast('ok', this.t('Moved {n} photo(s) to the {trash}', { n: r.deleted.length, trash: this.trash() }));
       if (r.failed.length) this.toast('err', this.t('{n} photo(s) could not be deleted', { n: r.failed.length }), undefined, 7000);
     } catch (e) {
@@ -476,14 +887,16 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
-  reveal(it: Item) {
+  reveal(it: Photo) {
     this.api.reveal(it.id).catch((e) => this.fail(e));
   }
 
-  cardAction(ev: Event, kind: 'remove' | 'delete' | 'reveal', it: Item) {
+  cardAction(ev: Event, kind: 'remove' | 'delete' | 'reveal' | 'fav' | 'cat', it: Photo) {
     ev.stopPropagation();
     if (kind === 'remove') this.remove([it.id]);
     else if (kind === 'delete') this.askDelete([it.id]);
+    else if (kind === 'fav') this.toggleFav(it);
+    else if (kind === 'cat') this.openCatPicker([it.id]);
     else this.reveal(it);
   }
 
@@ -491,12 +904,12 @@ export class App implements OnInit, OnDestroy {
   private fixViewer() {
     const i = this.viewer();
     if (i === null) return;
-    const n = this.visible().length;
+    const n = this.viewerList().length;
     this.viewer.set(n ? Math.min(i, n - 1) : null);
   }
   step(d: number) {
     const i = this.viewer();
-    const n = this.visible().length;
+    const n = this.viewerList().length;
     if (i === null || !n) return;
     this.viewer.set((i + d + n) % n);
   }
@@ -505,6 +918,24 @@ export class App implements OnInit, OnDestroy {
   onKey(ev: KeyboardEvent) {
     const tag = (ev.target as HTMLElement)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (this.camera()) {
+      if (ev.key === 'Escape') this.closeCamera();
+      else if ((ev.key === ' ' || ev.key === 'Enter') && this.camera()?.phase === 'live') { ev.preventDefault(); this.capture(); }
+      return;
+    }
+    if (this.recentOpen()) {
+      if (ev.key === 'Escape') this.recentOpen.set(false);
+      return;
+    }
+    if (this.addMenu() && ev.key === 'Escape') return this.addMenu.set(false);
+    if (this.catPicker() || this.nameDialog() || this.catDelete()) {
+      if (ev.key === 'Escape') {
+        this.catPicker.set(null);
+        this.nameDialog.set(null);
+        this.catDelete.set(null);
+      }
+      return;
+    }
     if (this.confirm()) {
       if (ev.key === 'Escape') this.confirm.set(null);
       if (ev.key === 'Enter') this.confirmDelete();
@@ -516,11 +947,13 @@ export class App implements OnInit, OnDestroy {
       else if (ev.key === 'ArrowRight') this.step(1);
       else if (ev.key === 'ArrowLeft') this.step(-1);
       else if (ev.key === 'Delete') this.askDelete([cur.id]);
-      else if (ev.key.toLowerCase() === 'r') this.remove([cur.id]);
+      else if (ev.key.toLowerCase() === 'r' && this.page() === 'search') this.remove([cur.id]);
+      else if (ev.key.toLowerCase() === 'f') this.toggleFav(cur);
       else return;
       ev.preventDefault();
       return;
     }
+    if (this.page() !== 'search') return;
     if (ev.key === 'Escape' && this.selCount()) this.clearSel();
     else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'a' && this.visible().length) this.selectAll();
     else if (ev.key === 'Delete' && this.selCount()) this.deleteSelected();

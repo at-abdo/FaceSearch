@@ -1,8 +1,28 @@
-<div class="shell">
+<div class="shell" [class.full]="page() !== 'search'">
+  <!-- ============================================================ NAVIGATION -->
+  <nav class="rail" [attr.aria-label]="t('Pages')">
+    <img class="rail-logo" src="icon.svg" alt="Face Search" width="40" height="40" />
+    <button [class.on]="page() === 'search'" (click)="go('search')" [attr.aria-current]="page() === 'search' ? 'page' : null">
+      <app-icon name="search" [size]="20" /><span>{{ t('Search') }}</span>
+    </button>
+    <button [class.on]="page() === 'favorites'" (click)="go('favorites')" [attr.aria-current]="page() === 'favorites' ? 'page' : null">
+      <app-icon name="star" [size]="20" /><span>{{ t('Favorites') }}</span>
+      @if (navCounts().favorites) { <em>{{ navCounts().favorites }}</em> }
+    </button>
+    <button [class.on]="page() === 'categories'" (click)="go('categories')" [attr.aria-current]="page() === 'categories' ? 'page' : null">
+      <app-icon name="album" [size]="20" /><span>{{ t('Categories') }}</span>
+      @if (navCounts().categories) { <em>{{ navCounts().categories }}</em> }
+    </button>
+    <span class="spacer"></span>
+    <button [class.on]="page() === 'about'" (click)="go('about')" [attr.aria-current]="page() === 'about' ? 'page' : null">
+      <app-icon name="info" [size]="20" /><span>{{ t('About') }}</span>
+    </button>
+  </nav>
+
+  @if (page() === 'search') {
   <!-- ============================================================ SIDEBAR -->
   <aside class="side">
     <header class="brand">
-      <img class="logo" src="icon.svg" alt="" width="44" height="44" />
       <div>
         <h1>Face Search</h1>
         <p>{{ t('Find every photo of someone') }}</p>
@@ -25,10 +45,36 @@
               </button>
             </div>
           }
-          <button class="face add" (click)="pickRefs()" [disabled]="addingRef()" [title]="t('Add a face photo')"
-                  [attr.aria-label]="t('Add a face photo')">
-            @if (addingRef()) { <span class="spinner"></span> } @else { <app-icon name="plus" [size]="20" /> }
-          </button>
+          <div class="add-wrap">
+            <button class="face add" [class.open]="addMenu()" (click)="toggleAddMenu($event)" [disabled]="addingRef()"
+                    [title]="t('Add a face photo')" [attr.aria-label]="t('Add a face photo')"
+                    aria-haspopup="menu" [attr.aria-expanded]="addMenu()">
+              @if (addingRef()) { <span class="spinner"></span> } @else { <app-icon name="plus" [size]="20" /> }
+            </button>
+            @if (addMenu()) {
+              <div class="add-menu" role="menu" (click)="$event.stopPropagation()"
+                   [style.top.px]="menuPos().top" [style.left.px]="menuPos().left">
+                <button role="menuitem" (click)="addFrom('device')">
+                  <span class="mi"><app-icon name="upload" [size]="18" /></span>
+                  <span class="mt"><b>{{ t('Import from device') }}</b><small>{{ t('Photos on this computer') }}</small></span>
+                </button>
+                <button role="menuitem" (click)="addFrom('camera')">
+                  <span class="mi"><app-icon name="camera" [size]="18" /></span>
+                  <span class="mt"><b>{{ t('Take a photo') }}</b><small>{{ t('Use your camera') }}</small></span>
+                </button>
+                <button role="menuitem" (click)="addFrom('recent')">
+                  <span class="mi"><app-icon name="clock" [size]="18" /></span>
+                  <span class="mt"><b>{{ t('Recent faces') }}</b>
+                    <small>{{ recentList().length === 1 ? t('1 saved') : recentList().length ? t('{n} saved', { n: recentList().length }) : t('Faces you used before') }}</small></span>
+                  @if (recentList().length) {
+                    <span class="mini-faces">
+                      @for (r of recentList().slice(0, 3); track r.id) { <img [src]="api.recentFaceUrl(r.id)" alt="" /> }
+                    </span>
+                  }
+                </button>
+              </div>
+            }
+          </div>
         </div>
         <p class="hint">
           {{ refs().length ? t('Add 2–3 different photos for better results.') : t('Click + or drop a clear photo of the face here.') }}
@@ -201,7 +247,15 @@
                 <span class="badge" [class]="'badge ' + level(it.score)" [title]="t('Match score') + ': ' + it.score.toFixed(2)">
                   {{ levelLabel(it.score) }}
                 </span>
+                @if (isFav(it)) { <span class="fav-mark"><app-icon name="starFill" [size]="14" /></span> }
                 <div class="actions">
+                  <button (click)="cardAction($event, 'fav', it)" [class.on]="isFav(it)"
+                          [title]="isFav(it) ? t('Remove from favorites') : t('Add to favorites')">
+                    <app-icon [name]="isFav(it) ? 'starFill' : 'star'" [size]="16" />
+                  </button>
+                  <button (click)="cardAction($event, 'cat', it)" [title]="t('Add to a category')">
+                    <app-icon name="folderPlus" [size]="16" />
+                  </button>
                   <button (click)="cardAction($event, 'remove', it)" [title]="t('Not this person — remove from results')">
                     <app-icon name="minus" [size]="16" />
                   </button>
@@ -230,12 +284,236 @@
         <button class="link" (click)="selectAll()">{{ t('Select all') }}</button>
         <button class="link" (click)="clearSel()">{{ t('Clear selection') }}</button>
         <span class="sep"></span>
+        <button class="btn ghost-light" (click)="favoriteSelected()"><app-icon name="star" [size]="16" /> {{ t('Favorite') }}</button>
+        <button class="btn ghost-light" (click)="openCatPicker(selectedIdsPublic())"><app-icon name="folderPlus" [size]="16" /> {{ t('Category') }}</button>
         <button class="btn ghost-light" (click)="removeSelected()"><app-icon name="minus" [size]="16" /> {{ t('Remove from results') }}</button>
         <button class="btn danger" (click)="deleteSelected()"><app-icon name="trash" [size]="16" /> {{ t('Delete') }}</button>
       </div>
     }
   </main>
+  } @else if (page() === 'favorites') {
+  <!-- ============================================================ FAVORITES -->
+  <main class="main">
+    <header class="toolbar">
+      <div class="title">
+        <h2>{{ t('Favorites') }}</h2>
+        <span class="count">{{ num(favPhotos().length) }}</span>
+      </div>
+      <div class="spacer"></div>
+      @if (favPhotos().length) { <ng-container *ngTemplateOutlet="densitySeg" /> }
+    </header>
+    <div class="scroller">
+      @if (favPhotos().length) {
+        <ng-container *ngTemplateOutlet="photoGrid; context: { $implicit: favPhotos(), cat: false }" />
+      } @else {
+        <div class="empty">
+          <div class="hero-ico star"><app-icon name="star" [size]="40" [stroke]="1.6" /></div>
+          <h3>{{ t('No favorites yet') }}</h3>
+          <p>{{ t('In your search results, click the star on a photo (or press F in the viewer) to keep it here.') }}</p>
+          <button class="btn primary" (click)="go('search')"><app-icon name="search" [size]="16" /> {{ t('Go to search') }}</button>
+        </div>
+      }
+    </div>
+  </main>
+  } @else if (page() === 'categories') {
+  <!-- ============================================================ CATEGORIES -->
+  <main class="main">
+    @if (category(); as cat) {
+      <header class="toolbar">
+        <button class="icon-btn" (click)="go('categories')" [attr.aria-label]="t('All categories')" [title]="t('All categories')">
+          <app-icon name="left" [size]="20" />
+        </button>
+        <div class="title">
+          <h2>{{ cat.name }}</h2>
+          <span class="count">{{ num(catPhotos().length) }}</span>
+        </div>
+        <div class="spacer"></div>
+        @if (catPhotos().length) { <ng-container *ngTemplateOutlet="densitySeg" /> }
+        <button class="btn" (click)="nameDialog.set({ mode: 'rename', id: cat.id, value: cat.name })">
+          <app-icon name="pencil" [size]="16" /> {{ t('Rename') }}
+        </button>
+        <button class="btn danger" (click)="catDelete.set(cat)"><app-icon name="trash" [size]="16" /> {{ t('Delete category') }}</button>
+      </header>
+      <div class="scroller">
+        @if (catPhotos().length) {
+          <ng-container *ngTemplateOutlet="photoGrid; context: { $implicit: catPhotos(), cat: true }" />
+        } @else {
+          <div class="empty">
+            <div class="hero-ico"><app-icon name="album" [size]="40" [stroke]="1.6" /></div>
+            <h3>{{ t('This category is empty') }}</h3>
+            <p>{{ t('In your search results or favorites, click the folder+ button on a photo to add it here.') }}</p>
+            <button class="btn primary" (click)="go('search')"><app-icon name="search" [size]="16" /> {{ t('Go to search') }}</button>
+          </div>
+        }
+      </div>
+    } @else {
+      <header class="toolbar">
+        <div class="title">
+          <h2>{{ t('Categories') }}</h2>
+          <span class="count">{{ num(lib().categories.length) }}</span>
+        </div>
+        <div class="spacer"></div>
+        <button class="btn primary" (click)="nameDialog.set({ mode: 'create', value: '' })">
+          <app-icon name="plus" [size]="16" /> {{ t('New category') }}
+        </button>
+      </header>
+      <div class="scroller">
+        @if (openCat()) {
+          <div class="notice"><app-icon name="info" [size]="16" /> {{ t('This category no longer exists.') }}</div>
+        }
+        @if (lib().categories.length) {
+          <div class="cat-grid">
+            @for (c of lib().categories; track c.id) {
+              <button class="cat-card" (click)="go('categories', c.id)">
+                <span class="cat-cover" [attr.data-n]="catCover(c).length">
+                  @for (p of catCover(c); track p.key) {
+                    <img [src]="api.imageUrl(p.id)" alt="" loading="lazy" [style.object-position]="facePos(p)" />
+                  } @empty {
+                    <span class="cat-cover-empty"><app-icon name="album" [size]="34" [stroke]="1.5" /></span>
+                  }
+                </span>
+                <span class="cat-info">
+                  <b>{{ c.name }}</b>
+                  <small>{{ photosLabel(c.keys.length) }}</small>
+                </span>
+              </button>
+            }
+            <button class="cat-card new" (click)="nameDialog.set({ mode: 'create', value: '' })">
+              <span class="cat-cover"><span class="cat-cover-empty"><app-icon name="plus" [size]="30" /></span></span>
+              <span class="cat-info"><b>{{ t('New category') }}</b><small>{{ t('e.g. Family, Holidays, Work') }}</small></span>
+            </button>
+          </div>
+        } @else {
+          <div class="empty">
+            <div class="hero-ico"><app-icon name="album" [size]="40" [stroke]="1.6" /></div>
+            <h3>{{ t('No categories yet') }}</h3>
+            <p>{{ t('Create albums like “Family” or “Holidays” and put the photos you find in them. The photos stay where they are.') }}</p>
+            <button class="btn primary" (click)="nameDialog.set({ mode: 'create', value: '' })">
+              <app-icon name="plus" [size]="16" /> {{ t('New category') }}
+            </button>
+          </div>
+        }
+      </div>
+    }
+  </main>
+  } @else {
+  <!-- ============================================================ ABOUT -->
+  <main class="main">
+    <div class="scroller about">
+      <section class="about-hero">
+        <img class="hero-logo" src="icon.svg" alt="" width="104" height="104" />
+        <h2>Face Search</h2>
+        <p class="about-ver">{{ t('Version {v}', { v: appVersion() || '1.0.0' }) }}</p>
+        <p class="about-tag">{{ t('Find every photo of someone in your folders, in seconds — without sending anything to the internet.') }}</p>
+        <div class="about-pills">
+          <span><app-icon name="shield" [size]="14" /> {{ t('100% private') }}</span>
+          <span><app-icon name="globe" [size]="14" /> {{ t('Works offline') }}</span>
+          <span><app-icon name="sparkle" [size]="14" /> {{ t('Free') }}</span>
+        </div>
+      </section>
+
+      <div class="about-grid">
+        <section class="about-card">
+          <h3><app-icon name="sparkle" [size]="18" /> {{ t('How it works') }}</h3>
+          <ol>
+            <li>{{ t('Add one or more clear photos of the face: from your computer, your camera, or your recent faces.') }}</li>
+            <li>{{ t('Choose the folder with your photos (subfolders included).') }}</li>
+            <li>{{ t('Face Search finds every face, compares it with yours, and shows the matching photos as it goes.') }}</li>
+            <li>{{ t('Keep the best ones in Favorites or Categories, copy them to a “matched” folder, or delete the ones you don’t want.') }}</li>
+          </ol>
+        </section>
+
+        <section class="about-card">
+          <h3><app-icon name="shield" [size]="18" /> {{ t('Your privacy') }}</h3>
+          <ul>
+            <li>{{ t('Everything runs on this computer. No photo, face or name is ever uploaded.') }}</li>
+            <li>{{ t('No account and no internet connection needed.') }}</li>
+            <li>{{ t('Delete moves photos to the {trash}, so you can restore them.', { trash: trash() }) }}</li>
+            <li>{{ t('Favorites and categories only remember where your photos are: the files are never moved.') }}</li>
+          </ul>
+          @if (dataDir()) { <p class="about-small">{{ t('App data:') }} <code>{{ dataDir() }}</code></p> }
+        </section>
+
+        <section class="about-card">
+          <h3><app-icon name="star" [size]="18" /> {{ t('Features') }}</h3>
+          <ul class="ticks">
+            <li>{{ t('Face search in thousands of photos (fast, uses all processor cores)') }}</li>
+            <li>{{ t('Add a face from a file, the camera or recent faces') }}</li>
+            <li>{{ t('Favorites and categories (albums)') }}</li>
+            <li>{{ t('Copy matches to a new “matched” folder in one click') }}</li>
+            <li>{{ t('Remove from results / delete to the {trash}', { trash: trash() }) }}</li>
+            <li>{{ t('Light and dark theme, English and French') }}</li>
+          </ul>
+        </section>
+
+        <section class="about-card">
+          <h3><app-icon name="gridM" [size]="18" /> {{ t('Keyboard shortcuts') }}</h3>
+          <dl class="keys">
+            <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>{{ t('Previous / next photo') }}</dd>
+            <dt><kbd>F</kbd></dt><dd>{{ t('Add to / remove from favorites') }}</dd>
+            <dt><kbd>R</kbd></dt><dd>{{ t('Remove from results') }}</dd>
+            <dt><kbd>Del</kbd></dt><dd>{{ t('Delete') }}</dd>
+            <dt><kbd>Ctrl</kbd> + <kbd>A</kbd></dt><dd>{{ t('Select all results') }}</dd>
+            <dt><kbd>Shift</kbd> + {{ t('click') }}</dt><dd>{{ t('Select a range') }}</dd>
+            <dt><kbd>Esc</kbd></dt><dd>{{ t('Close / clear selection') }}</dd>
+          </dl>
+        </section>
+
+        <section class="about-card wide">
+          <h3><app-icon name="scan" [size]="18" /> {{ t('Technology') }}</h3>
+          <p>{{ t('Face detection: YuNet · Face recognition: SFace (OpenCV Zoo models, MIT and Apache 2.0 licences) · Engine: Python + OpenCV · Interface: Angular.') }}</p>
+          <p class="about-small">{{ t('Tip: for best results, add 2–3 different, clear photos of the face (front view, good light).') }}</p>
+        </section>
+      </div>
+    </div>
+  </main>
+  }
 </div>
+
+<!-- ============================================================ SHARED TEMPLATES -->
+<ng-template #densitySeg>
+  <div class="seg icons" role="group" [attr.aria-label]="t('Thumbnail size')">
+    <button [class.on]="density() === 's'" (click)="density.set('s')"><app-icon name="gridS" [size]="16" /></button>
+    <button [class.on]="density() === 'm'" (click)="density.set('m')"><app-icon name="gridM" [size]="16" /></button>
+    <button [class.on]="density() === 'l'" (click)="density.set('l')"><app-icon name="gridL" [size]="16" /></button>
+  </div>
+</ng-template>
+
+<ng-template #photoGrid let-list let-cat="cat">
+  <div class="grid" [class]="'grid d-' + density()">
+    @for (p of list; track p.key; let i = $index) {
+      <article class="card" [class.missing]="!p.exists" tabindex="0" (click)="p.exists && openPhoto(i)" (keydown.enter)="p.exists && openPhoto(i)">
+        <div class="thumb">
+          @if (p.exists) {
+            <img [src]="api.imageUrl(p.id)" loading="lazy" decoding="async" alt="" [style.object-position]="facePos(p)" />
+          } @else {
+            <div class="missing-ph"><app-icon name="image" [size]="28" [stroke]="1.6" /><span>{{ t('File not found') }}</span></div>
+          }
+          @if (isFav(p)) { <span class="fav-mark"><app-icon name="starFill" [size]="14" /></span> }
+          <div class="actions">
+            <button (click)="cardAction($event, 'fav', p)" [class.on]="isFav(p)"
+                    [title]="isFav(p) ? t('Remove from favorites') : t('Add to favorites')">
+              <app-icon [name]="isFav(p) ? 'starFill' : 'star'" [size]="16" />
+            </button>
+            @if (cat) {
+              <button (click)="removeFromCat(p, $event)" [title]="t('Remove from this category')"><app-icon name="minus" [size]="16" /></button>
+            } @else if (p.exists) {
+              <button (click)="cardAction($event, 'cat', p)" [title]="t('Add to a category')"><app-icon name="folderPlus" [size]="16" /></button>
+            }
+            @if (p.exists) {
+              <button (click)="cardAction($event, 'reveal', p)" [title]="t('Show in folder')"><app-icon name="external" [size]="16" /></button>
+              <button class="danger" (click)="cardAction($event, 'delete', p)" [title]="t('Delete')"><app-icon name="trash" [size]="16" /></button>
+            }
+          </div>
+        </div>
+        <div class="meta">
+          <span class="name" [title]="p.name">{{ p.name }}</span>
+          <span class="sub" [title]="p.folder">{{ shortFolder(p.folder) }}</span>
+        </div>
+      </article>
+    }
+  </div>
+</ng-template>
 
 <!-- ============================================================ VIEWER -->
 @if (current(); as cur) {
@@ -243,12 +521,24 @@
     <div class="viewer-top" (click)="$event.stopPropagation()">
       <div class="viewer-title">
         <strong>{{ cur.name }}</strong>
-        <small>{{ cur.folder || t('main folder') }} · {{ t('{a} of {b}', { a: (viewer() ?? 0) + 1, b: visible().length }) }}</small>
+        <small>{{ page() === 'search' ? (cur.folder || t('main folder')) : shortFolder(cur.folder) }} · {{ t('{a} of {b}', { a: (viewer() ?? 0) + 1, b: viewerList().length }) }}</small>
       </div>
-      <span class="badge" [class]="'badge ' + level(cur.score)">{{ levelLabel(cur.score) }}</span>
-      <span class="viewer-faces">{{ cur.faces === 1 ? t('1 face in this photo') : t('{n} faces in this photo', { n: cur.faces }) }}</span>
+      @if (cur.score !== undefined) {
+        <span class="badge" [class]="'badge ' + level(cur.score)">{{ levelLabel(cur.score) }}</span>
+        <span class="viewer-faces">{{ cur.faces === 1 ? t('1 face in this photo') : t('{n} faces in this photo', { n: cur.faces ?? 0 }) }}</span>
+      }
       <span class="spacer"></span>
-      <button class="btn ghost-light" (click)="remove([cur.id])"><app-icon name="minus" [size]="16" /> {{ t('Remove') }}</button>
+      <button class="btn ghost-light" [class.fav-on]="isFav(cur)" (click)="toggleFav(cur)">
+        <app-icon [name]="isFav(cur) ? 'starFill' : 'star'" [size]="16" /> {{ isFav(cur) ? t('Favorite') : t('Add to favorites') }}
+      </button>
+      @if (page() === 'categories') {
+        <button class="btn ghost-light" (click)="removeFromCat(cur)"><app-icon name="minus" [size]="16" /> {{ t('Remove from category') }}</button>
+      } @else {
+        <button class="btn ghost-light" (click)="openCatPicker([cur.id])"><app-icon name="folderPlus" [size]="16" /> {{ t('Category') }}</button>
+      }
+      @if (page() === 'search') {
+        <button class="btn ghost-light" (click)="remove([cur.id])"><app-icon name="minus" [size]="16" /> {{ t('Remove') }}</button>
+      }
       <button class="btn ghost-light" (click)="reveal(cur)"><app-icon name="external" [size]="16" /> {{ t('Show in folder') }}</button>
       <button class="btn danger" (click)="askDelete([cur.id])"><app-icon name="trash" [size]="16" /> {{ t('Delete') }}</button>
       <button class="icon-btn light" (click)="viewer.set(null)" [attr.aria-label]="t('Close')"><app-icon name="x" /></button>
@@ -264,7 +554,171 @@
       </div>
       <button class="nav next" (click)="step(1); $event.stopPropagation()" [attr.aria-label]="t('Next')"><app-icon name="right" [size]="26" /></button>
     </div>
-    <div class="viewer-hint">{{ t('← → browse · Del delete · R remove · Esc close') }}</div>
+    <div class="viewer-hint">{{ page() === 'search' ? t('← → browse · F favorite · Del delete · R remove · Esc close') : t('← → browse · F favorite · Del delete · Esc close') }}</div>
+  </div>
+}
+
+<!-- ============================================================ CAMERA -->
+@if (camera(); as cam) {
+  <div class="modal-back" (click)="closeCamera()">
+    <div class="modal sheet" role="dialog" aria-modal="true" [attr.aria-label]="t('Take a photo')" (click)="$event.stopPropagation()">
+      <div class="sheet-head">
+        <h3>{{ t('Take a photo') }}</h3>
+        <button class="icon-btn" (click)="closeCamera()" [attr.aria-label]="t('Close')"><app-icon name="x" /></button>
+      </div>
+      <div class="cam-stage">
+        @if (cam.phase === 'live' || cam.phase === 'shot') {
+          <video #camVideo autoplay playsinline muted [class.hidden]="cam.phase === 'shot'"></video>
+        }
+        @if (cam.phase === 'shot') { <img [src]="cam.shot" alt="" /> }
+        @if (cam.phase === 'live') { <div class="cam-oval"></div> }
+        @if (cam.phase === 'starting') {
+          <div class="cam-msg"><span class="spinner big light"></span>{{ t('Starting the camera…') }}</div>
+        }
+        @if (cam.phase === 'error') {
+          <div class="cam-msg"><app-icon name="camera" [size]="34" />{{ cam.error }}</div>
+        }
+      </div>
+      @if (cam.phase === 'shot' && cam.error) {
+        <p class="cam-err"><app-icon name="alert" [size]="16" />{{ cam.error }}</p>
+      } @else {
+        <p class="hint">{{ t('Face the camera in good light, with your face inside the oval.') }}</p>
+      }
+      <div class="modal-actions">
+        @if (cam.phase === 'shot') {
+          <button class="btn" (click)="retake()" [disabled]="cam.busy"><app-icon name="undo" [size]="16" />{{ t('Retake') }}</button>
+          <button class="btn primary" (click)="useShot()" [disabled]="cam.busy">
+            @if (cam.busy) { <span class="spinner light"></span> } @else { <app-icon name="check" [size]="16" /> }
+            {{ t('Use this photo') }}
+          </button>
+        } @else if (cam.phase === 'error') {
+          <button class="btn" (click)="closeCamera()">{{ t('Cancel') }}</button>
+          <button class="btn primary" (click)="openCamera()">{{ t('Try again') }}</button>
+        } @else {
+          @if (cam.devices > 1) {
+            <button class="btn grow-0" (click)="switchCamera()" [title]="t('Switch camera')" [attr.aria-label]="t('Switch camera')">
+              <app-icon name="switchCam" [size]="16" />
+            </button>
+          }
+          <button class="btn" (click)="closeCamera()">{{ t('Cancel') }}</button>
+          <button class="btn primary" (click)="capture()" [disabled]="cam.phase !== 'live'">
+            <app-icon name="camera" [size]="16" />{{ t('Capture') }}
+          </button>
+        }
+      </div>
+    </div>
+  </div>
+}
+
+<!-- ============================================================ RECENT FACES -->
+@if (recentOpen()) {
+  <div class="modal-back" (click)="recentOpen.set(false)">
+    <div class="modal sheet" role="dialog" aria-modal="true" [attr.aria-label]="t('Recent faces')" (click)="$event.stopPropagation()">
+      <div class="sheet-head">
+        <h3>{{ t('Recent faces') }}</h3>
+        <button class="icon-btn" (click)="recentOpen.set(false)" [attr.aria-label]="t('Close')"><app-icon name="x" /></button>
+      </div>
+      @if (recentList().length) {
+        <p class="hint">{{ t('Click a face to add it to the search.') }}</p>
+        <div class="recent-grid">
+          @for (r of recentList(); track r.id) {
+            <div class="recent" [class.used]="r.used">
+              <button class="recent-pick" (click)="useRecent(r)" [disabled]="r.used" [title]="r.name">
+                <span class="recent-img">
+                  <img [src]="api.recentFaceUrl(r.id)" alt="" />
+                  @if (r.used) { <span class="recent-check"><app-icon name="check" [size]="14" [stroke]="3" /></span> }
+                </span>
+                <span class="recent-name">{{ r.name }}</span>
+                <span class="recent-time">{{ r.used ? t('Added') : ago(r.time) }}</span>
+              </button>
+              <button class="face-x" (click)="forgetRecent(r, $event)" [title]="t('Forget this face')" [attr.aria-label]="t('Forget this face')">
+                <app-icon name="x" [size]="11" [stroke]="3" />
+              </button>
+            </div>
+          }
+        </div>
+        <div class="sheet-foot">
+          <span class="hint"><app-icon name="shield" [size]="14" />{{ t('Saved only on this computer.') }}</span>
+          <button class="link danger-link" (click)="clearRecent()">{{ t('Clear all') }}</button>
+        </div>
+      } @else {
+        <div class="recent-empty">
+          <span class="recent-empty-ico"><app-icon name="clock" [size]="26" /></span>
+          <b>{{ t('No recent faces yet') }}</b>
+          <p>{{ t('Every face you add is kept here, so you can search for it again in one click.') }}</p>
+        </div>
+      }
+      <div class="modal-actions">
+        <button class="btn primary" (click)="recentOpen.set(false)">{{ t('Done') }}</button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- ============================================================ ADD TO CATEGORY -->
+@if (catPicker(); as pick) {
+  <div class="modal-back" (click)="catPicker.set(null)">
+    <div class="modal sheet" role="dialog" aria-modal="true" [attr.aria-label]="t('Add to a category')" (click)="$event.stopPropagation()">
+      <div class="sheet-head">
+        <h3>{{ t('Add to a category') }} <small class="muted">· {{ photosLabel(pick.ids.length) }}</small></h3>
+        <button class="icon-btn" (click)="catPicker.set(null)" [attr.aria-label]="t('Close')"><app-icon name="x" /></button>
+      </div>
+      @if (lib().categories.length) {
+        <div class="cat-list">
+          @for (c of lib().categories; track c.id) {
+            <button class="cat-row" (click)="addToCategory(c)" [disabled]="inCat(c, pick.ids)">
+              <span class="cat-row-cover">
+                @if (catCover(c)[0]; as p) { <img [src]="api.imageUrl(p.id)" alt="" [style.object-position]="facePos(p)" /> }
+                @else { <app-icon name="album" [size]="20" /> }
+              </span>
+              <span class="mt"><b>{{ c.name }}</b><small>{{ photosLabel(c.keys.length) }}</small></span>
+              @if (inCat(c, pick.ids)) { <span class="cat-row-done"><app-icon name="check" [size]="14" [stroke]="3" /> {{ t('Added') }}</span> }
+              @else { <app-icon name="plus" [size]="18" /> }
+            </button>
+          }
+        </div>
+      } @else {
+        <p class="hint">{{ t('No categories yet. Create the first one:') }}</p>
+      }
+      <form class="new-cat" (submit)="$event.preventDefault(); createCategoryFromPicker()">
+        <input [value]="newCatName()" (input)="newCatName.set($any($event.target).value)" maxlength="60"
+               [placeholder]="t('New category (e.g. Family)')" [attr.aria-label]="t('New category')" />
+        <button class="btn primary" type="submit" [disabled]="!newCatName().trim()"><app-icon name="plus" [size]="16" /> {{ t('Create') }}</button>
+      </form>
+    </div>
+  </div>
+}
+
+<!-- ============================================================ NEW / RENAME CATEGORY -->
+@if (nameDialog(); as d) {
+  <div class="modal-back" (click)="nameDialog.set(null)">
+    <form class="modal sheet" role="dialog" aria-modal="true" (click)="$event.stopPropagation()" (submit)="$event.preventDefault(); submitName()">
+      <div class="sheet-head">
+        <h3>{{ d.mode === 'create' ? t('New category') : t('Rename category') }}</h3>
+        <button class="icon-btn" type="button" (click)="nameDialog.set(null)" [attr.aria-label]="t('Close')"><app-icon name="x" /></button>
+      </div>
+      <input class="text-input" [value]="d.value" (input)="nameDialog.set({ mode: d.mode, id: d.id, value: $any($event.target).value })"
+             maxlength="60" [placeholder]="t('e.g. Family, Holidays, Work')" [attr.aria-label]="t('Name')" autofocus />
+      <div class="modal-actions">
+        <button class="btn" type="button" (click)="nameDialog.set(null)">{{ t('Cancel') }}</button>
+        <button class="btn primary" type="submit" [disabled]="!d.value.trim()">{{ d.mode === 'create' ? t('Create') : t('Save') }}</button>
+      </div>
+    </form>
+  </div>
+}
+
+<!-- ============================================================ DELETE CATEGORY -->
+@if (catDelete(); as c) {
+  <div class="modal-back" (click)="catDelete.set(null)">
+    <div class="modal" role="alertdialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="modal-ico"><app-icon name="album" [size]="22" /></div>
+      <h3>{{ t('Delete the category “{name}”?', { name: c.name }) }}</h3>
+      <p>{{ t('Only the category is deleted. Your photos stay where they are.') }}</p>
+      <div class="modal-actions">
+        <button class="btn" (click)="catDelete.set(null)">{{ t('Cancel') }}</button>
+        <button class="btn danger solid" (click)="confirmCatDelete()"><app-icon name="trash" [size]="16" /> {{ t('Delete category') }}</button>
+      </div>
+    </div>
   </div>
 }
 
