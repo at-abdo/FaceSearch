@@ -1,12 +1,24 @@
 import { Component, computed, effect, ElementRef, inject, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { Api, Category, Item, Library, Photo, RecentFace, Ref, Sel, Status } from './api';
+import { Api, Category, Found, Group, Item, Library, Person, Photo, RecentFace, Sel, Status } from './api';
+import { DupsPage } from './dups-page';
+import { PeoplePage } from './people-page';
+import { Slideshow } from './slideshow';
 import { Icon } from './icon';
-import { Lang, translate } from './i18n';
+import { Lang, locale, translate } from './i18n';
 
 type Density = 's' | 'm' | 'l';
 type Theme = 'auto' | 'light' | 'dark';
-export type Page = 'search' | 'favorites' | 'categories' | 'about';
+export type Page = 'search' | 'people' | 'favorites' | 'categories' | 'duplicates' | 'about';
+const PAGES: Page[] = ['search', 'people', 'favorites', 'categories', 'duplicates', 'about'];
+type Sort = 'score' | 'new' | 'old';
+
+/** The "type a name" dialog is shared by categories and people. */
+interface NameDialog {
+  mode: 'create' | 'rename' | 'person' | 'found' | 'renamePerson';
+  id?: string;
+  value: string;
+}
 
 interface Toast {
   id: number;
@@ -45,44 +57,60 @@ function save(key: string, value: unknown) {
 
 @Component({
   selector: 'app-root',
-  imports: [Icon, NgTemplateOutlet],
+  imports: [Icon, NgTemplateOutlet, PeoplePage, DupsPage, Slideshow],
   templateUrl: './app.html',
   host: {
     '(window:keydown)': 'onKey($event)',
     '(window:dragover)': 'onDragOver($event)',
     '(window:dragleave)': 'onDragLeave($event)',
     '(window:drop)': 'onDrop($event)',
-    '(document:click)': 'addMenu.set(false)',
-    '(window:resize)': 'addMenu.set(false)',
+    '(document:click)': 'addMenu.set(null); exportMenu.set(false)',
+    '(window:resize)': 'addMenu.set(null)',
     '(window:hashchange)': 'readHash()',
   },
 })
 export class App implements OnInit, OnDestroy {
-  protected readonly api = inject(Api);
+  readonly api = inject(Api);
+  readonly self = this;
 
   // ---------------------------------------------------------------- preferences
-  readonly lang = signal<Lang>(load('lang', navigator.language?.toLowerCase().startsWith('fr') ? 'fr' : 'en'));
+  readonly lang = signal<Lang>(load('lang', (['fr', 'ar'] as Lang[]).find((l) => navigator.language?.toLowerCase().startsWith(l)) ?? 'en'));
   readonly theme = signal<Theme>(load('theme', 'auto'));
   readonly density = signal<Density>(load('density', 'm'));
   readonly threshold = signal<number>(load('threshold', 0.4));
 
   // ---------------------------------------------------------------- pages
   readonly page = signal<Page>('search');
-  /** open category (on the Categories page) */
+  /** open category (Categories page) or group of photos (People page) */
   readonly openCat = signal<string | null>(null);
 
   // ---------------------------------------------------------------- server state
   readonly lib = signal<Library>({ items: {}, favorites: [], categories: [] });
   readonly appVersion = signal('');
-  readonly refs = signal<Ref[]>([]);
-  readonly folder = signal('');
+  /** people of the current search */
+  readonly groups = signal<Group[]>([]);
+  /** people saved by name */
+  readonly saved = signal<Person[]>([]);
+  readonly folders = signal<string[]>([]);
+  readonly videos = signal(true);
   readonly folderInput = signal('');
   readonly editingPath = signal(false);
   readonly recursive = signal(true);
   readonly trashName = signal('Recycle Bin');
   readonly dialogsOk = signal(true);
-  readonly status = signal<Status>({ phase: 'idle', version: 0 });
+  readonly status = signal<Status>({ phase: 'idle', version: 0, busy: null, people: { phase: 'idle', version: 0 }, dups: { phase: 'idle', version: 0 } });
   readonly items = signal<Item[]>([]);
+  /** photos shown by the People / Duplicates pages, for the viewer */
+  readonly pageList = signal<Photo[]>([]);
+  /** changes whenever photos were deleted, so pages can refresh */
+  readonly deletions = signal(0);
+
+  // ---------------------------------------------------------------- sort & dates
+  readonly sort = signal<Sort>('score');
+  /** 'all', 'custom' or a year */
+  readonly period = signal<string>('all');
+  readonly from = signal('');
+  readonly to = signal('');
 
   // ---------------------------------------------------------------- UI state
   readonly excluded = signal<Set<number>>(new Set());
@@ -100,14 +128,25 @@ export class App implements OnInit, OnDestroy {
   readonly catPicker = signal<{ ids: number[] } | null>(null);
   readonly newCatName = signal('');
   /** create / rename category dialog */
-  readonly nameDialog = signal<{ mode: 'create' | 'rename'; id?: string; value: string } | null>(null);
+  readonly nameDialog = signal<NameDialog | null>(null);
+  readonly personDelete = signal<Person | null>(null);
+  /** choose a saved person for this search group */
+  readonly personPicker = signal<string | null>(null);
+  readonly slideshow = signal<{ photos: Photo[]; start: number } | null>(null);
+  readonly exporting = signal(false);
+  readonly exportMenu = signal(false);
+  readonly videoFailed = signal(false);
   readonly catDelete = signal<Category | null>(null);
-  readonly addMenu = signal(false);
+  /** search group whose + menu is open */
+  readonly addMenu = signal<string | null>(null);
+  /** search group that new faces go to */
+  readonly addTo = signal('');
   readonly menuPos = signal({ top: 0, left: 0 });
   readonly recentOpen = signal(false);
   readonly recentList = signal<RecentFace[]>([]);
   readonly camera = signal<CameraState | null>(null);
   private readonly video = viewChild<ElementRef<HTMLVideoElement>>('camVideo');
+  private readonly player = viewChild<ElementRef<HTMLVideoElement>>('player');
   private stream: MediaStream | null = null;
   private shotBlob: Blob | null = null;
   private camIndex = 0;
@@ -119,12 +158,35 @@ export class App implements OnInit, OnDestroy {
   private dragDepth = 0;
 
   // ---------------------------------------------------------------- derived
-  readonly scanning = computed(() => ['listing', 'scanning'].includes(this.status().phase));
+  readonly scanning = computed(() => this.status().busy === 'search');
+  /** another job (people, duplicates) is using the engine */
+  readonly otherBusy = computed(() => !!this.status().busy && !this.scanning());
   readonly hasSearched = computed(() => this.status().phase !== 'idle');
-  readonly visible = computed(() => {
+  /** results that match, before the date filter */
+  private readonly matching = computed(() => {
     const thr = this.threshold();
     const ex = this.excluded();
-    return this.items().filter((it) => it.score >= thr && !ex.has(it.id));
+    return this.items().filter((it) => it.score >= thr && it.avoid < thr && !ex.has(it.id));
+  });
+  readonly years = computed(() => {
+    const n = new Map<number, number>();
+    for (const it of this.matching()) {
+      if (it.taken) n.set(new Date(it.taken * 1000).getFullYear(), (n.get(new Date(it.taken * 1000).getFullYear()) ?? 0) + 1);
+    }
+    return [...n].sort((a, b) => b[0] - a[0]).map(([year, count]) => ({ year: String(year), count }));
+  });
+  readonly visible = computed(() => {
+    let list = this.matching();
+    const p = this.period();
+    if (p === 'custom') {
+      const from = this.from() ? new Date(this.from() + 'T00:00:00').getTime() / 1000 : -Infinity;
+      const to = this.to() ? new Date(this.to() + 'T23:59:59').getTime() / 1000 : Infinity;
+      list = list.filter((it) => it.taken >= from && it.taken <= to);
+    } else if (p !== 'all') {
+      list = list.filter((it) => String(new Date(it.taken * 1000).getFullYear()) === p);
+    }
+    const s = this.sort();
+    return s === 'score' ? list : [...list].sort((a, b) => (s === 'new' ? b.taken - a.taken : a.taken - b.taken));
   });
   readonly shown = computed(() => this.visible().slice(0, this.shownCount()));
   readonly removedCount = computed(() => {
@@ -139,13 +201,12 @@ export class App implements OnInit, OnDestroy {
     const s = this.status();
     return s.todo ? Math.min(100, ((s.processed ?? 0) / s.todo) * 100) : s.phase === 'scanning' ? 100 : 0;
   });
+  readonly facesReady = computed(() => this.groups().length > 0 && this.groups().every((g) => g.refs.length > 0));
   readonly searchBlocker = computed(() =>
-    !this.refs().length ? this.t('Add a photo of the face first.') : !this.folder() ? this.t('Choose a folder to search.') : '',
+    !this.facesReady()
+      ? this.t(this.groups().length > 1 ? 'Add a photo for each person first.' : 'Add a photo of the face first.')
+      : !this.folders().length ? this.t('Choose a folder to search.') : '',
   );
-  readonly folderName = computed(() => {
-    const f = this.folder();
-    return f.split(/[\\/]/).filter(Boolean).pop() || f;
-  });
   readonly favSet = computed(() => new Set(this.lib().favorites));
   readonly favPhotos = computed(() => this.photosFor(this.lib().favorites));
   readonly category = computed(() => this.lib().categories.find((c) => c.id === this.openCat()) ?? null);
@@ -153,7 +214,8 @@ export class App implements OnInit, OnDestroy {
   /** photos the viewer browses through: depends on the page */
   readonly viewerList = computed<Photo[]>(() => {
     const p = this.page();
-    return p === 'favorites' ? this.favPhotos() : p === 'categories' ? this.catPhotos() : this.visible();
+    return p === 'favorites' ? this.favPhotos() : p === 'categories' ? this.catPhotos()
+      : p === 'search' ? this.visible() : this.pageList();
   });
   readonly current = computed(() => {
     const i = this.viewer();
@@ -168,7 +230,10 @@ export class App implements OnInit, OnDestroy {
   readonly navCounts = computed(() => ({ favorites: this.lib().favorites.length, categories: this.lib().categories.length }));
 
   constructor() {
-    effect(() => save('lang', this.lang()));
+    effect(() => {
+      save('lang', this.lang());
+      this.api.lang = this.lang();
+    });
     effect(() => save('density', this.density()));
     effect(() => save('threshold', this.threshold()));
     effect(() => {
@@ -179,6 +244,7 @@ export class App implements OnInit, OnDestroy {
     });
     effect(() => {
       document.documentElement.lang = this.lang();
+      document.documentElement.dir = this.lang() === 'ar' ? 'rtl' : 'ltr';
     });
     // attach the camera stream once the <video> exists
     effect(() => {
@@ -195,10 +261,11 @@ export class App implements OnInit, OnDestroy {
     this.readHash();
     try {
       const s = await this.api.state();
-      this.refs.set(s.refs);
-      this.folder.set(s.folder);
-      this.folderInput.set(s.folder);
+      this.groups.set(s.groups);
+      this.saved.set(s.saved);
+      this.folders.set(s.folders);
       this.recursive.set(s.recursive);
+      this.videos.set(s.videos);
       this.trashName.set(s.trashName);
       this.dialogsOk.set(s.dialogs);
       this.appVersion.set(s.appVersion);
@@ -234,7 +301,13 @@ export class App implements OnInit, OnDestroy {
     } catch {
       this.connected.set(false);
     }
-    this.schedule(this.scanning() ? 500 : 15000);
+    this.schedule(this.status().busy ? 500 : 15000);
+  }
+
+  /** A job was just started: follow it closely. */
+  follow(s: Status) {
+    this.status.set(s);
+    this.schedule(200);
   }
 
   private async fetchResults() {
@@ -252,11 +325,12 @@ export class App implements OnInit, OnDestroy {
 
   readHash() {
     const [, p, cat] = (location.hash.replace(/^#/, '') || '/search').split('/');
-    const page: Page = (['search', 'favorites', 'categories', 'about'] as Page[]).includes(p as Page) ? (p as Page) : 'search';
+    const page: Page = PAGES.includes(p as Page) ? (p as Page) : 'search';
     if (page !== this.page() || (cat ?? null) !== this.openCat()) this.viewer.set(null);
     this.page.set(page);
-    this.openCat.set(page === 'categories' ? (cat ?? null) : null);
-    this.addMenu.set(false);
+    this.openCat.set(page === 'categories' || page === 'people' ? (cat ?? null) : null);
+    this.addMenu.set(null);
+    this.exportMenu.set(false);
     if (page === 'favorites' || page === 'categories') this.loadLibrary();
   }
 
@@ -354,6 +428,11 @@ export class App implements OnInit, OnDestroy {
     return this.photosFor(cat.keys).filter((p) => p.exists).slice(0, 4);
   }
 
+  nameTitle(d: NameDialog) {
+    return this.t({ create: 'New category', rename: 'Rename category', person: 'Save this person', found: 'Who is this?',
+      renamePerson: 'Rename this person' }[d.mode]);
+  }
+
   async submitName() {
     const d = this.nameDialog();
     const name = d?.value.trim();
@@ -364,12 +443,123 @@ export class App implements OnInit, OnDestroy {
         this.lib.set(l);
         this.nameDialog.set(null);
         this.go('categories', l.id!);
-      } else {
+      } else if (d.mode === 'rename') {
         this.lib.set(await this.api.renameCategory(d.id!, name));
         this.nameDialog.set(null);
+      } else {
+        const r = d.mode === 'renamePerson' ? await this.api.renamePerson(d.id!, name)
+          : await this.api.savePerson(name, d.mode === 'person' ? { group: d.id } : { found: d.id });
+        this.nameDialog.set(null);
+        this.saved.set(r.saved);
+        this.found.set(r.found);
+        if (r.groups) this.groups.set(r.groups);
+        if (d.mode !== 'renamePerson') this.toast('ok', this.t(r.merged ? 'Photos added to {name}' : '{name} is saved', { name }));
       }
     } catch (e) {
       this.fail(e);
+    }
+  }
+
+  // ---------------------------------------------------------------- people
+  /** people found automatically (People page) */
+  readonly found = signal<Found[]>([]);
+
+  async loadPeople() {
+    try {
+      const r = await this.api.people();
+      this.saved.set(r.saved);
+      this.found.set(r.found);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  /** Click on a saved person: search for them right away. */
+  async searchPerson(p: Person) {
+    if (this.status().busy) return this.toast('info', this.t('A search is already running.'));
+    try {
+      const r = await this.api.usePerson(p.id);
+      this.groups.set(r.groups!);
+      this.go('search');
+      if (this.folders().length) await this.search();
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async confirmPersonDelete() {
+    const p = this.personDelete();
+    if (!p) return;
+    try {
+      const r = await this.api.deletePerson(p.id);
+      this.saved.set(r.saved);
+      this.found.set(r.found);
+      this.personDelete.set(null);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async addGroup() {
+    try {
+      this.groups.set((await this.api.addGroup('with')).groups);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+  async removeGroup(g: Group) {
+    try {
+      this.groups.set((await this.api.deleteGroup(g.id)).groups);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+  async setMode(g: Group, mode: Group['mode']) {
+    if (g.mode === mode) return;
+    try {
+      this.groups.set((await this.api.setGroupMode(g.id, mode)).groups);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+  async pickPerson(p: Person) {
+    const g = this.personPicker();
+    if (!g) return;
+    try {
+      this.groups.set((await this.api.setGroupPerson(g, p.id)).groups);
+      this.personPicker.set(null);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  // ---------------------------------------------------------------- slideshow & export
+  startSlideshow(list: Photo[], start = 0) {
+    const cur = list[start];
+    const photos = list.filter((p) => p.exists !== false && !p.video);
+    if (!photos.length) return this.toast('info', this.t('There are no photos to show.'));
+    this.viewer.set(null);
+    this.slideshow.set({ photos, start: Math.max(0, photos.indexOf(cur)) });
+  }
+
+  async exportAlbum(format: 'zip' | 'pdf') {
+    this.exportMenu.set(false);
+    const cat = this.category();
+    const list = this.page() === 'favorites' ? this.favPhotos() : this.catPhotos();
+    if (!list.length || this.exporting()) return;
+    this.exporting.set(true);
+    try {
+      const r = await this.api.exportAlbum(list.map((p) => p.key), format, cat?.name ?? this.t('Favorites'));
+      if (!r.cancelled && r.dest) {
+        const dir = r.dir!;
+        this.toast('ok', `${this.t('Album saved ({n} photos)', { n: r.count ?? 0 })} → ${r.dest}`,
+          { label: this.t('Open folder'), run: () => this.api.openDir(dir) }, 9000);
+        if (r.skipped) this.toast('info', this.t(format === 'pdf' ? '{n} file(s) left out (videos and missing files can’t go in a PDF).' : '{n} missing file(s) left out.', { n: r.skipped }), undefined, 9000);
+      }
+    } catch (e) {
+      this.fail(e);
+    } finally {
+      this.exporting.set(false);
     }
   }
 
@@ -403,6 +593,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   openPhoto(index: number) {
+    this.videoFailed.set(false);
     this.viewer.set(index);
   }
 
@@ -418,7 +609,7 @@ export class App implements OnInit, OnDestroy {
     return s >= 60 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s` : `${s} s`;
   }
   num(n?: number) {
-    return (n ?? 0).toLocaleString(this.lang());
+    return (n ?? 0).toLocaleString(locale(this.lang()));
   }
   level(score: number): 'strong' | 'good' | 'weak' {
     return score >= 0.55 ? 'strong' : score >= 0.42 ? 'good' : 'weak';
@@ -427,8 +618,8 @@ export class App implements OnInit, OnDestroy {
     const l = this.level(score);
     return this.t(l === 'strong' ? 'Strong match' : l === 'good' ? 'Good match' : 'Possible match');
   }
-  /** Centre thumbnails on the matched face. */
   photosLabel(n: number) {
+    if (this.lang() === 'ar' && n >= 2 && n <= 10) return n === 2 ? 'صورتان' : `${n} صور`;
     return n === 1 ? this.t('1 photo') : this.t('{n} photos', { n: this.num(n) });
   }
   /** last two parts of a folder path */
@@ -436,6 +627,50 @@ export class App implements OnInit, OnDestroy {
     const parts = (path || '').split(/[\\/]/).filter(Boolean);
     return parts.length > 2 ? '…/' + parts.slice(-2).join('/') : path;
   }
+  date(sec?: number) {
+    return sec ? new Date(sec * 1000).toLocaleDateString(locale(this.lang()), { dateStyle: 'medium' }) : '';
+  }
+  size(bytes: number) {
+    const mb = bytes / 1048576;
+    const f = (v: number, d: number) => v.toLocaleString(locale(this.lang()), { maximumFractionDigits: d });
+    return mb >= 1024 ? this.t('{n} GB', { n: f(mb / 1024, 1) }) : mb >= 1 ? this.t('{n} MB', { n: f(mb, 1) }) : this.t('{n} KB', { n: f(bytes / 1024, 0) });
+  }
+  /** 75 -> 1:15 */
+  clock(sec?: number | null) {
+    const s = Math.floor(sec ?? 0);
+    const mm = Math.floor(s / 60) % 60;
+    const h = Math.floor(s / 3600);
+    return `${h ? h + ':' + String(mm).padStart(2, '0') : mm}:${String(s % 60).padStart(2, '0')}`;
+  }
+  /** Video moments where the person appears, joined into [start, end] ranges. */
+  moments(p: Photo): [number, number][] {
+    const gap = Math.max(1, (p.dur ?? 0) / 240) * 1.6;
+    const out: [number, number][] = [];
+    for (const [t, score] of p.hits ?? []) {
+      if (score < this.threshold()) continue;
+      const last = out[out.length - 1];
+      if (last && t - last[1] <= gap) last[1] = t;
+      else out.push([t, t]);
+    }
+    return out;
+  }
+  seek(t: number) {
+    const v = this.player()?.nativeElement;
+    if (!v) return;
+    v.currentTime = t;
+    v.play().catch(() => {});
+  }
+  onVideoReady(p: Photo) {
+    const v = this.player()?.nativeElement;
+    if (v && p.t) v.currentTime = p.t;
+  }
+  playOutside(p: Photo) {
+    this.api.play(p.id).catch((e) => this.fail(e));
+  }
+  thumbUrl(p: Photo) {
+    return this.api.imageUrl(p.id, 'thumb', p.video ? p.t : null);
+  }
+  /** Centre thumbnails on the matched face. */
   facePos(it: Photo) {
     const [x, y, w, h] = it.box;
     return `${Math.round((x + w / 2) * 100)}% ${Math.round((y + h / 2) * 100)}%`;
@@ -450,37 +685,49 @@ export class App implements OnInit, OnDestroy {
   dismiss(id: number) {
     this.toasts.update((ts) => ts.filter((t) => t.id !== id));
   }
-  private fail(e: unknown) {
-    this.toast('err', e instanceof Error ? e.message : this.t('Something went wrong'), undefined, 7000);
+  fail(e: unknown) {
+    this.toast('err', e instanceof Error ? this.t(e.message) : this.t('Something went wrong'), undefined, 7000);
   }
 
   // ---------------------------------------------------------------- step 1: faces
-  toggleAddMenu(ev: Event) {
+  toggleAddMenu(ev: Event, g: Group) {
     ev.stopPropagation();
-    const open = !this.addMenu();
+    const open = this.addMenu() !== g.id;
     if (open) {
       // the menu floats above everything (the sidebar would cut it off), placed under the + button
       const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-      this.menuPos.set({ top: r.bottom + 8, left: Math.max(8, Math.min(r.left, window.innerWidth - 284)) });
+      const left = this.lang() === 'ar' ? r.right - 268 : r.left;
+      this.menuPos.set({
+        top: Math.max(8, Math.min(r.bottom + 8, window.innerHeight - 260)),
+        left: Math.max(8, Math.min(left, window.innerWidth - 284)),
+      });
+      this.addTo.set(g.id);
+      this.loadRecent();
     }
-    this.addMenu.set(open);
-    if (open) this.loadRecent();
+    this.addMenu.set(open ? g.id : null);
   }
 
-  addFrom(source: 'device' | 'camera' | 'recent') {
-    this.addMenu.set(false);
+  addFrom(source: 'device' | 'camera' | 'recent' | 'people') {
+    this.addMenu.set(null);
     if (source === 'device') this.pickRefs();
     else if (source === 'camera') this.openCamera();
+    else if (source === 'people') this.personPicker.set(this.addTo());
     else {
       this.recentOpen.set(true);
       this.loadRecent();
     }
   }
 
+  /** where dropped / picked photos go: the person chosen last, else the first one without a photo */
+  private target() {
+    const gs = this.groups();
+    return gs.find((g) => g.id === this.addTo())?.id ?? (gs.find((g) => !g.refs.length) ?? gs[0])?.id ?? '';
+  }
+
   // ----- recent faces
   async loadRecent() {
     try {
-      this.recentList.set((await this.api.recent()).recent);
+      this.recentList.set((await this.api.recent(this.target())).recent);
     } catch {
       /* keep the previous list */
     }
@@ -489,8 +736,8 @@ export class App implements OnInit, OnDestroy {
   async useRecent(r: RecentFace) {
     if (r.used) return;
     try {
-      const res = await this.api.useRecent(r.id);
-      this.refs.set(res.refs);
+      const res = await this.api.useRecent(r.id, this.target());
+      this.groups.set(res.groups);
       // keep the order while the window is open (faces shouldn't jump under the mouse)
       const used = new Map(res.recent.map((x) => [x.id, x.used]));
       this.recentList.update((list) => list.map((x) => ({ ...x, used: used.get(x.id) ?? x.used })));
@@ -502,7 +749,7 @@ export class App implements OnInit, OnDestroy {
   async forgetRecent(r: RecentFace, ev: Event) {
     ev.stopPropagation();
     try {
-      this.recentList.set((await this.api.forgetRecent(r.id)).recent);
+      this.recentList.set((await this.api.forgetRecent(r.id, this.target())).recent);
     } catch (e) {
       this.fail(e);
     }
@@ -519,7 +766,7 @@ export class App implements OnInit, OnDestroy {
   ago(sec: number) {
     let v = (sec * 1000 - Date.now()) / 60000; // minutes (negative = past)
     if (Math.abs(v) < 1) return this.t('just now');
-    const rtf = new Intl.RelativeTimeFormat(this.lang(), { numeric: 'auto' });
+    const rtf = new Intl.RelativeTimeFormat(locale(this.lang()), { numeric: 'auto' });
     const steps: [Intl.RelativeTimeFormatUnit, number][] = [['minute', 60], ['hour', 24], ['day', 30], ['month', 12], ['year', Infinity]];
     for (const [unit, size] of steps) {
       if (Math.abs(v) < size) return rtf.format(Math.round(v), unit);
@@ -602,10 +849,10 @@ export class App implements OnInit, OnDestroy {
     const cam = this.camera();
     if (!cam || !this.shotBlob) return;
     this.camera.set({ ...cam, busy: true, error: undefined });
-    const stamp = new Date().toLocaleString(this.lang(), { dateStyle: 'short', timeStyle: 'short' });
+    const stamp = new Date().toLocaleString(locale(this.lang()), { dateStyle: 'short', timeStyle: 'short' });
     try {
-      const r = await this.api.uploadPhoto(this.shotBlob, `${this.t('Camera photo')} ${stamp}.jpg`);
-      this.refs.set(r.refs);
+      const r = await this.api.uploadRef(this.shotBlob, `${this.t('Camera photo')} ${stamp}.jpg`, this.target());
+      this.groups.set(r.groups);
       if (r.noFace.length) {
         this.camera.set({ ...cam, busy: false, error: this.t('No face found in this photo. Try again, closer to the camera.') });
         return;
@@ -635,7 +882,7 @@ export class App implements OnInit, OnDestroy {
     if (!this.dialogsOk()) return document.getElementById('ref-file')?.click();
     this.addingRef.set(true);
     try {
-      this.applyRefs(await this.api.pickRefs());
+      this.applyRefs(await this.api.pickRefs(this.target()));
     } catch (e) {
       this.fail(e);
     } finally {
@@ -644,14 +891,14 @@ export class App implements OnInit, OnDestroy {
   }
 
   async uploadRefs(files: FileList | File[] | null) {
-    const list = Array.from(files ?? []).filter((f) => f.type.startsWith('image/'));
+    const list = Array.from(files ?? []).filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name));
     if (!list.length) return;
     this.addingRef.set(true);
     const noFace: string[] = [];
     try {
       for (const f of list) {
-        const r = await this.api.uploadRef(f);
-        this.refs.set(r.refs);
+        const r = await this.api.uploadRef(f, f.name, this.target());
+        this.groups.set(r.groups);
         noFace.push(...r.noFace);
       }
       if (noFace.length) this.toast('err', this.t('No face found in: {names}', { names: noFace.join(', ') }), undefined, 7000);
@@ -662,14 +909,14 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
-  private applyRefs(r: { refs: Ref[]; noFace: string[] }) {
-    this.refs.set(r.refs);
+  private applyRefs(r: { groups: Group[]; noFace: string[] }) {
+    this.groups.set(r.groups);
     if (r.noFace.length) this.toast('err', this.t('No face found in: {names}', { names: r.noFace.join(', ') }), undefined, 7000);
   }
 
   async removeRef(id: string) {
     try {
-      this.refs.set((await this.api.deleteRef(id)).refs);
+      this.groups.set((await this.api.deleteRef(id)).groups);
     } catch (e) {
       this.fail(e);
     }
@@ -701,9 +948,7 @@ export class App implements OnInit, OnDestroy {
   async pickFolder() {
     if (!this.dialogsOk()) return this.editingPath.set(true);
     try {
-      const r = await this.api.pickFolder();
-      this.folder.set(r.folder);
-      this.folderInput.set(r.folder);
+      this.folders.set((await this.api.pickFolder()).folders);
     } catch (e) {
       this.fail(e);
     }
@@ -713,25 +958,41 @@ export class App implements OnInit, OnDestroy {
     const v = this.folderInput().trim();
     if (!v) return;
     try {
-      const r = await this.api.setFolder(v);
-      this.folder.set(r.folder);
-      this.folderInput.set(r.folder);
+      this.folders.set((await this.api.addFolder(v)).folders);
+      this.folderInput.set('');
       this.editingPath.set(false);
     } catch (e) {
       this.fail(e);
     }
   }
 
+  async removeFolder(f: string) {
+    try {
+      this.folders.set((await this.api.removeFolder(f)).folders);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+  baseName(f: string) {
+    return f.split(/[\\/]/).filter(Boolean).pop() || f;
+  }
+  setOption(o: { recursive?: boolean; videos?: boolean }) {
+    if (o.recursive !== undefined) this.recursive.set(o.recursive);
+    if (o.videos !== undefined) this.videos.set(o.videos);
+    this.api.setOptions(o).catch((e) => this.fail(e));
+  }
+
   // ---------------------------------------------------------------- step 3: search
   async search() {
-    if (this.searchBlocker() || this.scanning()) return;
+    if (this.searchBlocker() || this.status().busy) return;
     try {
       this.excluded.set(new Set());
       this.selected.set(new Set());
       this.shownCount.set(PAGE);
+      const s = await this.api.search();
       this.items.set([]);
-      this.status.set(await this.api.search(this.recursive()));
-      this.schedule(200);
+      this.period.set('all');
+      this.follow(s);
     } catch (e) {
       this.fail(e);
     }
@@ -747,6 +1008,11 @@ export class App implements OnInit, OnDestroy {
 
   setThreshold(ev: Event) {
     this.threshold.set(+(ev.target as HTMLInputElement).value);
+    this.shownCount.set(PAGE);
+  }
+
+  setPeriod(v: string) {
+    this.period.set(v);
     this.shownCount.set(PAGE);
   }
 
@@ -774,7 +1040,7 @@ export class App implements OnInit, OnDestroy {
     } else if (ev.ctrlKey || ev.metaKey || this.selCount() > 0) {
       this.toggle(it.id);
     } else {
-      this.viewer.set(index);
+      this.openPhoto(index);
     }
     this.lastClicked = index;
   }
@@ -853,8 +1119,10 @@ export class App implements OnInit, OnDestroy {
       const gone = new Set(r.deleted);
       this.items.update((list) => list.filter((it) => !gone.has(it.id)));
       this.selected.update((s) => new Set([...s].filter((id) => !gone.has(id))));
+      this.pageList.update((list) => list.filter((p) => !gone.has(p.id)));
       this.fixViewer();
       if (r.deleted.length) await this.loadLibrary();
+      if (r.deleted.length) this.deletions.update((n) => n + 1);
       if (r.deleted.length) this.toast('ok', this.t('Moved {n} photo(s) to the {trash}', { n: r.deleted.length, trash: this.trash() }));
       if (r.failed.length) this.toast('err', this.t('{n} photo(s) could not be deleted', { n: r.failed.length }), undefined, 7000);
     } catch (e) {
@@ -909,13 +1177,15 @@ export class App implements OnInit, OnDestroy {
     const i = this.viewer();
     const n = this.viewerList().length;
     if (i === null || !n) return;
+    this.videoFailed.set(false);
     this.viewer.set((i + d + n) % n);
   }
 
   // ---------------------------------------------------------------- keyboard
   onKey(ev: KeyboardEvent) {
     const tag = (ev.target as HTMLElement)?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (this.slideshow()) return; // has its own keys
     if (this.camera()) {
       if (ev.key === 'Escape') this.closeCamera();
       else if ((ev.key === ' ' || ev.key === 'Enter') && this.camera()?.phase === 'live') { ev.preventDefault(); this.capture(); }
@@ -925,12 +1195,14 @@ export class App implements OnInit, OnDestroy {
       if (ev.key === 'Escape') this.recentOpen.set(false);
       return;
     }
-    if (this.addMenu() && ev.key === 'Escape') return this.addMenu.set(false);
-    if (this.catPicker() || this.nameDialog() || this.catDelete()) {
+    if (this.addMenu() && ev.key === 'Escape') return this.addMenu.set(null);
+    if (this.catPicker() || this.nameDialog() || this.catDelete() || this.personDelete() || this.personPicker()) {
       if (ev.key === 'Escape') {
         this.catPicker.set(null);
         this.nameDialog.set(null);
         this.catDelete.set(null);
+        this.personDelete.set(null);
+        this.personPicker.set(null);
       }
       return;
     }
@@ -941,6 +1213,7 @@ export class App implements OnInit, OnDestroy {
     }
     const cur = this.current();
     if (cur) {
+      if (tag === 'VIDEO' && ev.key !== 'Escape') return; // the player's own keys
       if (ev.key === 'Escape') this.viewer.set(null);
       else if (ev.key === 'ArrowRight') this.step(1);
       else if (ev.key === 'ArrowLeft') this.step(-1);

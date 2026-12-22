@@ -30,6 +30,10 @@ Utilisation :
    - Supprimer : met la photo a la Corbeille (restaurable).
    - Copier dans « matched » : copie les photos trouvees dans un nouveau dossier
      "matched" (matched1, matched2...) du dossier recherche. Les originaux restent.
+   - Personnes : enregistrez quelqu'un par son nom, ou laissez l'application regrouper les visages.
+   - Avec / Sans : photos ou deux personnes sont ensemble, ou sans quelqu'un.
+   - Doublons : trouve les photos presentes plusieurs fois.
+   - Videos et photos iPhone (.heic) comprises.
 
 Tout se fait sur le PC, aucune photo n'est envoyee sur Internet.
 

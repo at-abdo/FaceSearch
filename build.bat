@@ -38,7 +38,7 @@ robocopy "%PY_HOME%" "%OUT%\app\python" /E /NFL /NDL /NJH /NJS /NP /XD Doc inclu
 if errorlevel 8 goto :fail
 "%OUT%\app\python\python.exe" -I -m pip install --quiet --disable-pip-version-check --no-warn-script-location -r requirements.txt
 if errorlevel 1 goto :fail
-for %%f in (face_search.py engine.py win_integration.py face_search.ico VERSION) do copy /y %%f "%OUT%\app\" >nul
+for %%f in (face_search.py engine.py analysis.py win_integration.py face_search.ico VERSION) do copy /y %%f "%OUT%\app\" >nul
 xcopy /e /i /y /q models "%OUT%\app\models" >nul
 xcopy /e /i /y /q frontend\dist\frontend\browser "%OUT%\app\web" >nul
 copy /y "packaging\windows\Install Face Search.bat" "%OUT%\" >nul

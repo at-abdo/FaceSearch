@@ -40,6 +40,8 @@ if not os.path.isfile(os.path.join(WEB, "index.html")):
 with tarfile.open(OUT, "w:gz") as tar:
     add_bytes(tar, "face_search.py", text(os.path.join(HERE, "face_search.py")))
     add_bytes(tar, "engine.py", text(os.path.join(HERE, "engine.py")))
+    add_bytes(tar, "analysis.py", text(os.path.join(HERE, "analysis.py")))
+    add_bytes(tar, "VERSION", text(os.path.join(HERE, "VERSION")))
     for root, _, files in os.walk(WEB):
         for fn in files:
             full = os.path.join(root, fn)

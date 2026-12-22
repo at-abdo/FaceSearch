@@ -30,6 +30,7 @@ from urllib.parse import urlparse, parse_qs, unquote
 
 import numpy as np
 
+import analysis as A
 import engine as E
 
 MIN_SCORE = 0.20            # results below this are never sent (the UI slider starts at 0.25)
@@ -42,6 +43,21 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=ut
         ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png",
         ".ico": "image/x-icon", ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain"}
 
+
+MEDIA_MIME = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4", ".webm": "video/webm",
+              ".mkv": "video/x-matroska", ".3gp": "video/3gpp", ".avi": "video/x-msvideo",
+              ".wmv": "video/x-ms-wmv", ".mpg": "video/mpeg", ".mpeg": "video/mpeg"}
+MAX_PEOPLE = 4              # people wanted together in one search
+
+DIALOG_TITLES = {
+    "refs": {"en": "Choose clear photos of the face", "fr": "Choisissez des photos nettes du visage",
+             "ar": "اختر صورًا واضحة للوجه"},
+    "folder": {"en": "Choose a folder with your photos", "fr": "Choisissez un dossier de photos",
+               "ar": "اختر مجلدًا فيه صورك"},
+    "copy": {"en": "Choose where to copy the matching photos", "fr": "Choisissez où copier les photos trouvées",
+             "ar": "اختر أين تُنسخ الصور المطابقة"},
+    "export": {"en": "Save the album", "fr": "Enregistrer l’album", "ar": "حفظ الألبوم"},
+}
 
 PREFERRED_PORT = 47821
 
@@ -194,13 +210,15 @@ class Library:
         os.replace(tmp, self.file)
 
     def _remember(self, entries):
-        """entries: [(path, box)] -> keys"""
+        """entries: [(path, face box, video moment)] -> keys"""
         d, keys = self._load(), []
-        for path, box in entries:
+        for path, box, t in entries:
             k = lib_key(path)
             it = d["items"].setdefault(k, {"path": os.path.abspath(path), "added": time.time()})
             if box:
                 it["box"] = box
+            if t:
+                it["t"] = t
             keys.append(k)
         return keys
 
@@ -222,7 +240,7 @@ class Library:
                         if k in d["items"] and k not in d["favorites"]]
                 d["favorites"] = keys + d["favorites"]                       # newest first
             else:
-                gone = set(keys) | {lib_key(p) for p, _ in entries}
+                gone = set(keys) | {lib_key(e[0]) for e in entries}
                 d["favorites"] = [k for k in d["favorites"] if k not in gone]
             self._save()
 
@@ -285,33 +303,287 @@ class Library:
             self._save()
 
 
+# =================================================================== saved people
+class People:
+    """People saved by name. Each one keeps a few faces ("samples") used to search for them."""
+    MAX_SAMPLES = 12
+    SAME = 0.97
+    ID = re.compile(r"^[0-9a-f]{8}$")
+    SID = re.compile(r"^[0-9a-f]{12}$")
+
+    def __init__(self, folder):
+        self.dir = folder
+        self.lock = threading.RLock()
+        self.data = None                       # [{id, name, created, samples: [sid]}]
+        self.feats = {}                        # sid -> embedding
+
+    def _file(self, sid, ext):
+        if not self.SID.match(sid or ""):
+            raise ApiError(404, "Unknown face.")
+        return os.path.join(self.dir, sid + ext)
+
+    def _load(self):
+        if self.data is None:
+            self.data = []
+            try:
+                with open(os.path.join(self.dir, "people.json"), encoding="utf-8") as f:
+                    raw = json.load(f)
+                for p in raw:
+                    if not self.ID.match(str(p.get("id"))):
+                        continue
+                    ok = []
+                    for sid in p.get("samples", []):
+                        try:
+                            self.feats[sid] = np.load(self._file(sid, ".npy"), allow_pickle=False)
+                            ok.append(sid)
+                        except (OSError, ValueError, ApiError):
+                            pass
+                    if ok:
+                        self.data.append({"id": p["id"], "name": str(p.get("name"))[:60],
+                                          "created": p.get("created", 0), "samples": ok})
+            except (OSError, ValueError, AttributeError, TypeError):
+                pass
+        return self.data
+
+    def _save(self):
+        write_json(os.path.join(self.dir, "people.json"), self.data)
+
+    def get(self, pid):
+        with self.lock:
+            p = next((p for p in self._load() if p["id"] == pid), None)
+            if not p:
+                raise ApiError(404, "This person is no longer saved.")
+            return p
+
+    def list(self):
+        with self.lock:
+            return sorted((dict(p, samples=list(p["samples"])) for p in self._load()), key=lambda p: p["name"].lower())
+
+    def samples(self, pid):
+        """[(sid, embedding, face jpeg)]"""
+        with self.lock:
+            return [(sid, self.feats[sid], self.face(sid)) for sid in self.get(pid)["samples"]]
+
+    def face(self, sid):
+        with open(self._file(sid, ".jpg"), "rb") as f:
+            return f.read()
+
+    def matrix(self):
+        """(person ids, all embeddings) to recognise saved people."""
+        with self.lock:
+            pairs = [(p, self.feats[sid]) for p in self._load() for sid in p["samples"]]
+        return [p for p, _ in pairs], np.stack([f for _, f in pairs]) if pairs else E.EMPTY_EMB
+
+    def save(self, name, samples):
+        """Save a person; if the name already exists, add the faces to them. samples: [(embedding, jpeg)].
+        Returns (id, True if the person already existed)."""
+        name = (name or "").strip()[:60]
+        if not name:
+            raise ApiError(400, "Give this person a name.")
+        if not samples:
+            raise ApiError(400, "Add a photo of the face first.")
+        with self.lock:
+            p = next((p for p in self._load() if p["name"].lower() == name.lower()), None)
+            known = p is not None
+            if not known:
+                p = {"id": secrets.token_hex(4), "name": name, "created": time.time(), "samples": []}
+            os.makedirs(self.dir, exist_ok=True)
+            for feat, jpg in samples:
+                if any(float(self.feats[s] @ feat) >= self.SAME for s in p["samples"]):
+                    continue
+                if len(p["samples"]) >= self.MAX_SAMPLES:
+                    break
+                sid = secrets.token_hex(6)
+                np.save(self._file(sid, ".npy"), feat.astype(np.float32))
+                with open(self._file(sid, ".jpg"), "wb") as f:
+                    f.write(jpg)
+                self.feats[sid] = feat.astype(np.float32)
+                p["samples"].append(sid)
+            if not known:
+                self.data.append(p)
+            self._save()
+            return p["id"], known
+
+    def rename(self, pid, name):
+        name = (name or "").strip()[:60]
+        if not name:
+            raise ApiError(400, "Give this person a name.")
+        with self.lock:
+            p = self.get(pid)
+            if any(o["name"].lower() == name.lower() and o is not p for o in self.data):
+                raise ApiError(400, "Someone with this name is already saved.")
+            p["name"] = name
+            self._save()
+
+    def _drop(self, sid):
+        self.feats.pop(sid, None)
+        for ext in (".npy", ".jpg"):
+            try:
+                os.remove(self._file(sid, ext))
+            except OSError:
+                pass
+
+    def delete(self, pid):
+        with self.lock:
+            p = self.get(pid)
+            self.data.remove(p)
+            self._save()
+            for sid in p["samples"]:
+                self._drop(sid)
+
+    def delete_sample(self, pid, sid):
+        with self.lock:
+            p = self.get(pid)
+            if sid not in p["samples"]:
+                return
+            if len(p["samples"]) == 1:
+                raise ApiError(400, "This is their only photo. Delete the person instead.")
+            p["samples"].remove(sid)
+            self._save()
+            self._drop(sid)
+
+
+def write_json(file, data):
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    tmp = file + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(tmp, file)
+
+
 # =================================================================== app state
 class FaceSearchApp:
     def __init__(self):
         self.lock = threading.RLock()
         self.engine = E.FaceEngine()          # for reference photos (scan uses per-thread engines)
         self.engine_lock = threading.Lock()
-        self.refs = []                        # [{id, name, feat, face_jpg, rid}]
+        self.groups = [self._new_group("with")]   # people to find: [{id, mode: with|without, person, refs}]
+        self.people = People(os.path.join(app_data_dir(), "people"))
         self.recent = RecentFaces(os.path.join(app_data_dir(), "recent"))
         self.library = Library(os.path.join(app_data_dir(), "library.json"))
-        self.folder = ""
-        self.recursive = True
+        self.settings_file = os.path.join(app_data_dir(), "settings.json")
+        self.folders, self.recursive, self.videos = self._load_settings()
         self.items = {}                       # id -> result item (sent to UI)
         self.paths = {}                       # id -> absolute path
         self.path_ids = {}                    # path -> id
-        self.next_id = 1
-        self.version = 0
-        self.scan = {"phase": "idle"}
+        self.next_id = secrets.randbelow(10 ** 9) + 1   # never reused, so the window can't show a picture it kept from an earlier run
+        self.jobs = {k: {"phase": "idle", "version": 0} for k in ("search", "people", "dups")}
+        self.busy = None                      # job running now
+        self.clusters = []                    # people found automatically: [{id, faces, center}]
+        self.dups = []                        # [{kind, ids}]
         self.stop_flag = threading.Event()
         self.scan_thread = None
-        self.thumbs = OrderedDict()           # (id, size) -> jpeg bytes
-        self.known_dirs = set()               # folders the UI may ask us to open
+        self.thumbs = OrderedDict()           # (id, size, video moment) -> jpeg bytes
+        self.known_dirs = set(self.folders)   # folders the UI may ask us to open
         self.dialogs = queue.Queue()          # requests for native dialogs (run on main thread)
         self.dialogs_available = True
+        self.lang = "en"                      # language of the native dialogs
         self.last_seen = None
 
-    # ---------------------------------------------------------- reference faces
-    def add_ref(self, src, name):
+    # ---------------------------------------------------------- settings
+    def _load_settings(self):
+        try:
+            with open(self.settings_file, encoding="utf-8") as f:
+                d = json.load(f)
+            folders = [x for x in d.get("folders", []) if isinstance(x, str) and os.path.isdir(x)]
+            return folders, bool(d.get("recursive", True)), bool(d.get("videos", True))
+        except (OSError, ValueError, AttributeError, TypeError):
+            return [], True, True
+
+    def _save_settings(self):
+        try:
+            write_json(self.settings_file, {"folders": self.folders, "recursive": self.recursive, "videos": self.videos})
+        except OSError:
+            pass
+
+    def set_options(self, b):
+        with self.lock:
+            if "recursive" in b:
+                self.recursive = bool(b["recursive"])
+            if "videos" in b:
+                self.videos = bool(b["videos"])
+            self._save_settings()
+
+    def add_folder(self, d):
+        d = os.path.normpath(os.path.abspath(d))
+        with self.lock:
+            if not any(os.path.normcase(x) == os.path.normcase(d) for x in self.folders):
+                self.folders.append(d)
+            self.known_dirs.add(d)
+            self._save_settings()
+
+    def remove_folder(self, d):
+        with self.lock:
+            self.folders = [x for x in self.folders if x != d]
+            self._save_settings()
+
+    # ---------------------------------------------------------- people to find
+    @staticmethod
+    def _new_group(mode):
+        return {"id": secrets.token_hex(4), "mode": mode, "person": None, "refs": []}
+
+    def group(self, gid=None):
+        g = self.groups[0] if not gid else next((g for g in self.groups if g["id"] == gid), None)
+        if not g:
+            raise ApiError(404, "This person is no longer in the search.")
+        return g
+
+    def add_group(self, mode):
+        with self.lock:
+            if len(self.groups) >= MAX_PEOPLE:
+                raise ApiError(400, "You can combine up to 4 people.")
+            self.groups.append(self._new_group("without" if mode == "without" else "with"))
+
+    def edit_group(self, gid, action, b):
+        with self.lock:
+            g = self.group(gid)
+            if action == "delete":
+                if len(self.groups) > 1:
+                    self.groups.remove(g)
+                    if not any(x["mode"] == "with" for x in self.groups):
+                        self.groups[0]["mode"] = "with"
+                else:
+                    g.update(refs=[], person=None)
+            elif action == "mode":
+                g["mode"] = "without" if b.get("mode") == "without" else "with"
+                if not any(x["mode"] == "with" for x in self.groups):
+                    g["mode"] = "with"
+                    raise ApiError(400, "At least one person must be in the photo.")
+            elif action == "person":
+                self._fill(g, str(b.get("person")))
+            else:
+                raise ApiError(404, "Unknown request.")
+
+    def _fill(self, g, pid):
+        p = self.people.get(pid)
+        g["refs"] = [{"id": secrets.token_hex(4), "name": p["name"], "feat": feat, "face_jpg": jpg, "rid": None}
+                     for _, feat, jpg in self.people.samples(pid)]
+        g["person"] = {"id": p["id"], "name": p["name"]}
+
+    def only_person(self, pid):
+        """Search for one saved person: replaces what was chosen before."""
+        with self.lock:
+            g = self._new_group("with")
+            self._fill(g, pid)
+            self.groups = [g]
+
+    def groups_public(self):
+        with self.lock:
+            return [{"id": g["id"], "mode": g["mode"], "person": g["person"],
+                     "refs": [{"id": r["id"], "name": r["name"]} for r in g["refs"]]} for g in self.groups]
+
+    def find_ref(self, ref_id):
+        with self.lock:
+            return next((r for g in self.groups for r in g["refs"] if r["id"] == ref_id), None)
+
+    def delete_ref(self, ref_id):
+        with self.lock:
+            for g in self.groups:
+                g["refs"] = [r for r in g["refs"] if r["id"] != ref_id]
+                if not g["refs"]:
+                    g["person"] = None
+
+    def add_ref(self, src, name, gid=None):
         try:
             im = E.open_image(src, E.MAX_SIDE)
         except Exception:
@@ -322,55 +594,181 @@ class FaceSearchApp:
             return None
         areas = boxes[:, 2] * boxes[:, 3]
         i = int(np.argmax(areas))                      # biggest face in the photo
-        buf = io.BytesIO()
-        E.face_crop(im, boxes[i], 200).save(buf, "JPEG", quality=88)
-        ref = {"id": secrets.token_hex(4), "name": name, "feat": embs[i], "face_jpg": buf.getvalue(), "rid": None}
+        ref = {"id": secrets.token_hex(4), "name": name, "feat": embs[i], "face_jpg": face_jpeg(im, boxes[i]), "rid": None}
         try:
             ref["rid"] = self.recent.remember(name, ref["feat"], ref["face_jpg"])
         except Exception:
             pass                                       # "recent" is a convenience; never block adding a face
         with self.lock:
-            if ref["rid"] and any(r["rid"] == ref["rid"] for r in self.refs):
-                return next(r for r in self.refs if r["rid"] == ref["rid"])   # same photo twice
-            self.refs.append(ref)
+            g = self.group(gid)
+            same = next((r for r in g["refs"] if ref["rid"] and r["rid"] == ref["rid"]), None)
+            if same:
+                return same                            # same photo twice
+            g["refs"].append(ref)
         return ref
 
-    def use_recent(self, rid):
+    def use_recent(self, rid, gid=None):
         with self.lock:
-            if any(r["rid"] == rid for r in self.refs):
+            if any(r["rid"] == rid for r in self.group(gid)["refs"]):
                 return
         name, feat, face_jpg = self.recent.get(rid)
         with self.lock:
-            self.refs.append({"id": secrets.token_hex(4), "name": name, "feat": feat, "face_jpg": face_jpg, "rid": rid})
+            self.group(gid)["refs"].append({"id": secrets.token_hex(4), "name": name, "feat": feat,
+                                            "face_jpg": face_jpg, "rid": rid})
 
-    def recent_public(self):
+    def recent_public(self, gid=None):
         with self.lock:
-            used = {r["rid"] for r in self.refs}
+            used = {r["rid"] for r in self.group(gid)["refs"]}
         return [dict(x, used=x["id"] in used) for x in self.recent.list()]
 
-    def refs_public(self):
-        with self.lock:
-            return [{"id": r["id"], "name": r["name"]} for r in self.refs]
+    # ---------------------------------------------------------- saved people
+    def people_public(self):
+        return [{"id": p["id"], "name": p["name"], "samples": p["samples"]} for p in self.people.list()]
 
-    # ---------------------------------------------------------- search
-    def start_search(self, recursive):
+    def save_person(self, name, gid=None, cid=None):
+        """Save the faces of a search group, or of a person found automatically."""
+        if cid:
+            c = self.cluster(cid)
+            samples = []
+            for path, box, feat in self._best_faces(c, 8):
+                try:
+                    samples.append((feat, face_jpeg(E.open_image(path, E.MAX_SIDE), box)))
+                except Exception:
+                    continue
+            if not samples:
+                raise ApiError(400, "The photos of this person could not be read.")
+            pid, known = self.people.save(name, samples)
+            with self.lock:
+                c["person"] = pid
+                for other in [x for x in self.clusters if x is not c and x.get("person") == pid]:
+                    c["faces"] += other["faces"]           # same name given to two groups: one person
+                    self.clusters.remove(other)
+                m = np.stack([f[2] for f in c["faces"]]).sum(axis=0)
+                c["center"] = m / (np.linalg.norm(m) + 1e-9)
+                self.clusters.sort(key=lambda x: -len(x["faces"]))
+            return pid, known
         with self.lock:
-            if self.scan_thread and self.scan_thread.is_alive():
-                raise ApiError(409, "A search is already running.")
-            if not self.refs:
-                raise ApiError(400, "Add a photo of the face first.")
-            if not self.folder or not os.path.isdir(self.folder):
-                raise ApiError(400, "Choose a folder to search.")
-            self.recursive = bool(recursive)
-            refs = np.stack([r["feat"] for r in self.refs])
+            g = self.group(gid)
+            samples = [(r["feat"], r["face_jpg"]) for r in g["refs"]]
+        pid, known = self.people.save(name, samples)
+        with self.lock:
+            g["person"] = {"id": pid, "name": self.people.get(pid)["name"]}
+        return pid, known
+
+    # ---------------------------------------------------------- jobs (search / people / duplicates)
+    def _start(self, kind, work):
+        """Run one job at a time in the background. Called with the lock held."""
+        if self.scan_thread and self.scan_thread.is_alive():
+            raise ApiError(409, "A search is already running.")
+        folders = [d for d in self.folders if os.path.isdir(d)]
+        if not folders:
+            raise ApiError(400, "Choose a folder to search.")
+        self.stop_flag.clear()
+        self.busy = kind
+        job = self.jobs[kind]
+        version = job["version"] + 1
+        job.clear()
+        job.update(phase="listing", total=0, todo=0, processed=0, rate=0, eta=0, cached=0, stopped=False, version=version)
+
+        def run():
+            try:
+                work(job, folders)
+                with self.lock:
+                    job.update(phase="done", stopped=self.stop_flag.is_set(), eta=0)
+            except Exception as e:
+                with self.lock:
+                    job.update(phase="error", error=str(e))
+            finally:
+                with self.lock:
+                    job["version"] += 1
+                    self.busy = None
+
+        self.scan_thread = threading.Thread(target=run, daemon=True)
+        self.scan_thread.start()
+
+    def _index(self, job, folders, videos, on_entry):
+        """Analyse every photo/video of the folders (known ones come from the cache) and call
+        on_entry(root folder, path, Entry) for each."""
+        seen, todo, caches, total = set(), [], {}, 0
+        for folder in folders:
+            old = E.load_cache(folder)
+            new = caches[folder] = {}
+            for p in E.list_images(folder, self.recursive, videos):
+                norm = os.path.normcase(p)
+                if norm in seen:                       # a chosen folder inside another one
+                    continue
+                seen.add(norm)
+                try:
+                    st = os.stat(p)
+                except OSError:
+                    continue
+                total += 1
+                key, sig = os.path.relpath(p, folder), (st.st_size, int(st.st_mtime))
+                e = old.get(key)
+                same = e is not None and tuple(e.sig) == sig
+                if same and e.full:
+                    new[key] = e
+                    on_entry(folder, p, e)
+                else:
+                    todo.append((folder, key, p, sig, e if same else None))
+            caches[folder] = {**{k: e for k, e in old.items() if k not in new}, **new}
+        todo.sort(key=lambda x: E.is_video(x[2]))      # photos first, videos take longer
+        with self.lock:
+            job.update(phase="scanning", total=total, todo=len(todo), cached=total - len(todo))
+        if not todo:
+            return
+        start = saved = time.time()
+        touched = set()
+        ex = ThreadPoolExecutor(E.WORKERS)
+        futs = {ex.submit(E.analyze, p, old, self.stop_flag): (folder, key, p, sig) for folder, key, p, sig, old in todo}
+        try:
+            for i, fut in enumerate(as_completed(futs), 1):
+                folder, key, p, sig = futs[fut]
+                e = fut.result()
+                if e is not None:
+                    e.sig = sig
+                    caches[folder][key] = e
+                    touched.add(folder)
+                    on_entry(folder, p, e)
+                rate = i / max(time.time() - start, 1e-6)
+                with self.lock:
+                    job.update(processed=i, rate=round(rate, 1), eta=round((len(todo) - i) / rate))
+                if time.time() - saved > 45:           # don't lose much if the PC is turned off
+                    for f in touched:
+                        E.save_cache(f, caches[f])
+                    touched.clear()
+                    saved = time.time()
+                if self.stop_flag.is_set():
+                    break
+        finally:
+            ex.shutdown(wait=True, cancel_futures=True)
+            for f in touched:
+                known = caches[f]
+                if not self.stop_flag.is_set():        # forget files that no longer exist
+                    known = {k: e for k, e in known.items() if os.path.exists(os.path.join(f, k))}
+                E.save_cache(f, known)
+
+    def start_search(self, options):
+        with self.lock:
+            if any(not g["refs"] for g in self.groups):
+                raise ApiError(400, "Add a photo of the face first." if len(self.groups) == 1
+                               else "Add a photo for each person first.")
+            wanted = [np.stack([r["feat"] for r in g["refs"]]) for g in self.groups if g["mode"] == "with"]
+            unwanted = [np.stack([r["feat"] for r in g["refs"]]) for g in self.groups if g["mode"] == "without"]
+            if not self.busy:
+                self.set_options(options)
+            many = len(self.folders) > 1
+
+            def found(folder, path, entry):
+                m = A.match(entry, wanted, unwanted)
+                if m and m["score"] >= MIN_SCORE:
+                    self._add_result(folder, path, entry, m, many)
+
+            def work(job, folders):
+                self._index(job, folders, self.videos, found)
+
+            self._start("search", work)
             self.items.clear()
-            self.version += 1
-            self.stop_flag.clear()
-            self.scan = {"phase": "listing", "total": 0, "todo": 0, "processed": 0,
-                         "rate": 0, "eta": 0, "cached": 0, "stopped": False}
-            self.scan_thread = threading.Thread(target=self._scan, args=(self.folder, self.recursive, refs),
-                                                daemon=True)
-            self.scan_thread.start()
 
     def _id_for(self, path):
         pid = self.path_ids.get(path)
@@ -380,87 +778,147 @@ class FaceSearchApp:
             self.next_id += 1
         return pid
 
-    def _add_result(self, folder, path, embs, boxes, refs):
-        if not len(embs):
-            return
-        sims = (embs @ refs.T).max(axis=1)
-        i = int(np.argmax(sims))
-        score = float(sims[i])
-        if score < MIN_SCORE:
-            return
+    def _photo(self, path, entry=None, box=None):
+        """What the UI needs to show a photo. Called with the lock held."""
+        self.known_dirs.add(os.path.dirname(path))
+        out = {"id": self._id_for(path), "key": lib_key(path), "name": os.path.basename(path),
+               "folder": os.path.dirname(path), "box": box or [0.25, 0.25, 0.5, 0.5], "exists": True,
+               "video": E.is_video(path)}
+        if entry is not None:
+            out.update(taken=entry.taken, w=entry.w, h=entry.h, size=entry.sig[0] if entry.sig else 0,
+                       dur=entry.dur)
+        return out
+
+    def _add_result(self, folder, path, entry, m, many):
         with self.lock:
-            pid = self._id_for(path)
-            rel = os.path.relpath(path, folder)
-            self.items[pid] = {"id": pid, "key": lib_key(path), "name": os.path.basename(path),
-                               "folder": os.path.dirname(rel).replace("\\", "/"),
-                               "score": round(score, 4), "faces": int(len(embs)),
-                               "box": [round(float(v), 4) for v in boxes[i]]}
-            self.version += 1
-
-    def _scan(self, folder, recursive, refs):
-        try:
-            paths = list(E.list_images(folder, recursive))
-            cache = E.load_cache(folder)
-            ready, todo = {}, []
-            for p in paths:
-                key = os.path.relpath(p, folder)
-                try:
-                    st = os.stat(p)
-                except OSError:
-                    continue
-                sig = (st.st_size, int(st.st_mtime))
-                e = cache.get(key)
-                if e is not None and e[0] == sig:
-                    ready[key] = e
-                    self._add_result(folder, p, e[1], e[2], refs)
-                else:
-                    todo.append((key, p, sig))
-            new_cache = dict(ready)
-            with self.lock:
-                self.scan.update(phase="scanning", total=len(paths), todo=len(todo), cached=len(ready))
-
-            if todo:
-                start = time.time()
-                ex = ThreadPoolExecutor(E.WORKERS)
-                futs = {ex.submit(E.analyze, p): (key, p, sig) for key, p, sig in todo}
-                try:
-                    for i, fut in enumerate(as_completed(futs), 1):
-                        key, p, sig = futs[fut]
-                        embs, boxes = fut.result()
-                        new_cache[key] = (sig, embs, boxes)
-                        self._add_result(folder, p, embs, boxes, refs)
-                        rate = i / max(time.time() - start, 1e-6)
-                        with self.lock:
-                            self.scan.update(processed=i, rate=round(rate, 1),
-                                             eta=round((len(todo) - i) / rate))
-                        if i % 300 == 0:
-                            E.save_cache(folder, {**cache, **new_cache})
-                        if self.stop_flag.is_set():
-                            break
-                finally:
-                    ex.shutdown(wait=True, cancel_futures=True)
-            stopped = self.stop_flag.is_set()
-            E.save_cache(folder, {**cache, **new_cache} if stopped else new_cache)
-            with self.lock:
-                self.scan.update(phase="done", stopped=stopped, eta=0)
-                self.version += 1
-        except Exception as e:
-            with self.lock:
-                self.scan.update(phase="error", error=str(e))
-                self.version += 1
+            it = self._photo(path, entry, m["boxes"][0])
+            rel = os.path.dirname(os.path.relpath(path, folder)).replace("\\", "/")
+            if many:                                   # several folders: say which one
+                root = os.path.basename(folder.rstrip("\\/")) or folder
+                rel = f"{root}/{rel}" if rel else root
+            it.update(folder=rel, score=round(m["score"], 4), avoid=round(m["avoid"], 4), boxes=m["boxes"],
+                      faces=0 if it["video"] else int(len(entry.embs)))
+            if it["video"]:
+                it.update(t=m["t"], hits=m["hits"])
+            self.items[it["id"]] = it
+            self.jobs["search"]["version"] += 1
 
     def status(self):
         with self.lock:
-            return {**self.scan, "version": self.version}
+            return {**self.jobs["search"], "busy": self.busy,
+                    "people": dict(self.jobs["people"]), "dups": dict(self.jobs["dups"])}
 
     def results(self):
         with self.lock:
             items = sorted(self.items.values(), key=lambda it: -it["score"])
-            return {"version": self.version, "items": items}
+            return {"version": self.jobs["search"]["version"], "items": items}
+
+    # ---------------------------------------------------------- people found automatically
+    def start_people(self):
+        def work(job, folders):
+            embs, faces = [], []
+
+            def add(folder, path, e):
+                for i in np.nonzero(e.boxes[:, 2] >= A.MIN_FACE)[0] if len(e.embs) else ():
+                    embs.append(e.embs[i])
+                    faces.append((path, e.boxes[i]))
+
+            self._index(job, folders, False, add)
+            with self.lock:
+                job.update(phase="grouping", progress=0)
+            m = np.stack(embs) if embs else E.EMPTY_EMB
+            # after a Stop, the photos read so far are still grouped
+            groups = A.cluster(m, None, lambda f: job.update(progress=round(f, 3)))
+            out = []
+            for g in groups:
+                if len({faces[i][0] for i in g}) < 2:      # seen in one photo only: not worth a group
+                    continue
+                c = m[g].sum(axis=0)
+                c /= np.linalg.norm(c) + 1e-9
+                out.append({"id": secrets.token_hex(4), "center": c,
+                            "faces": [(faces[i][0], [round(float(v), 4) for v in faces[i][1]], m[i]) for i in g]})
+            with self.lock:
+                self.clusters = out
+
+        with self.lock:
+            self._start("people", work)
+
+    def cluster(self, cid):
+        with self.lock:
+            c = next((c for c in self.clusters if c["id"] == cid), None)
+        if not c:
+            raise ApiError(404, "This group no longer exists. Search for people again.")
+        return c
+
+    @staticmethod
+    def _best_faces(c, n):
+        """Big, typical faces, each from a different photo."""
+        ranked = sorted(c["faces"], key=lambda f: -float(f[2] @ c["center"]) * min(1.0, (f[1][2] / 0.15)) ** 0.5)
+        out, used = [], set()
+        for f in ranked:
+            if f[0] not in used:
+                used.add(f[0])
+                out.append(f)
+            if len(out) == n:
+                break
+        return out
+
+    def clusters_public(self):
+        who, known = self.people.matrix()
+        saved = {p["id"]: p for p in who}
+        with self.lock:
+            out = []
+            for c in self.clusters:
+                person = None
+                if c.get("person") in saved:
+                    person = {"id": c["person"], "name": saved[c["person"]]["name"]}
+                elif len(known):
+                    s = known @ c["center"]
+                    i = int(np.argmax(s))
+                    if s[i] >= 0.5:
+                        person = {"id": who[i]["id"], "name": who[i]["name"]}
+                        c["person"] = who[i]["id"]
+                out.append({"id": c["id"], "count": len({f[0] for f in c["faces"]}), "person": person,
+                            "faces": [{"id": self._id_for(p), "box": b} for p, b, _ in self._best_faces(c, 4)]})
+            return out
+
+    def cluster_photos(self, cid):
+        c = self.cluster(cid)
+        with self.lock:
+            seen = {}
+            for path, box, _ in c["faces"]:
+                seen.setdefault(path, box)
+            photos = [dict(self._photo(p, None, b), taken=E.name_date(p) or int(_mtime(p))) for p, b in seen.items()]
+        return sorted(photos, key=lambda x: -x["taken"])
+
+    def hide_cluster(self, cid):
+        with self.lock:
+            self.clusters = [c for c in self.clusters if c["id"] != cid]
+
+    # ---------------------------------------------------------- duplicates
+    def start_dups(self):
+        def work(job, folders):
+            files = []
+            self._index(job, folders, self.videos, lambda folder, path, e: files.append((path, e)))
+            if self.stop_flag.is_set():
+                return
+            with self.lock:
+                job.update(phase="grouping", progress=0)
+            groups = A.duplicates(files, self.stop_flag, lambda f: job.update(progress=round(f, 3)))
+            with self.lock:
+                self.dups = [{"kind": kind, "photos": [self._photo(*files[i]) for i in g]} for kind, g in groups]
+
+        with self.lock:
+            self._start("dups", work)
+            self.dups = []
+
+    def dups_public(self):
+        with self.lock:
+            return [{"kind": g["kind"], "photos": g["photos"]} for g in self.dups]
 
     # ---------------------------------------------------------- images
-    def image(self, pid, size):
-        key = (pid, size)
+    def image(self, pid, size, at=None):
+        key = (pid, size, at)
         with self.lock:
             if key in self.thumbs:
                 self.thumbs.move_to_end(key)
@@ -470,13 +928,30 @@ class FaceSearchApp:
             raise ApiError(404, "Unknown photo.")
         side, q = (360, 80) if size == "thumb" else (2400, 90)
         try:
-            im = E.open_image(path, side)
+            im = E.open_any(path, side, 1.0 if at is None else at)
         except Exception:
             raise ApiError(404, "Photo could not be read.")
+        return self._keep(key, im, q, size == "thumb")
+
+    def crop(self, pid, box):
+        """A face cut out of a photo."""
+        key = (pid, "crop", tuple(box))
+        with self.lock:
+            if key in self.thumbs:
+                self.thumbs.move_to_end(key)
+                return self.thumbs[key]
+            path = self.paths.get(pid)
+        try:
+            im = E.face_crop(E.open_image(path, 1000), box, 200)
+        except Exception:
+            raise ApiError(404, "Photo could not be read.")
+        return self._keep(key, im, 88, True)
+
+    def _keep(self, key, im, quality, cache):
         buf = io.BytesIO()
-        im.save(buf, "JPEG", quality=q)
+        im.save(buf, "JPEG", quality=quality)
         data = buf.getvalue()
-        if size == "thumb":
+        if cache:
             with self.lock:
                 self.thumbs[key] = data
                 while len(self.thumbs) > 3000:
@@ -497,17 +972,25 @@ class FaceSearchApp:
         except Exception:
             pass
         with self.lock:
+            dead = set(deleted)
             for i in deleted:
                 self.items.pop(i, None)
-                self.thumbs.pop((i, "thumb"), None)
-            self.version += 1
+            for k in [k for k in self.thumbs if k[0] in dead]:
+                del self.thumbs[k]
+            self.dups = [dict(g, photos=[p for p in g["photos"] if p["id"] not in dead]) for g in self.dups]
+            self.dups = [g for g in self.dups if len(g["photos"]) > 1]
+            for c in self.clusters:
+                c["faces"] = [f for f in c["faces"] if f[0] not in gone]
+            self.clusters = [c for c in self.clusters if c["faces"]]
+            self.jobs["search"]["version"] += 1
         return {"deleted": deleted, "failed": [i for i, p in pairs if p not in gone]}
 
     # ---------------------------------------------------------- favorites & categories
     def lib_entries(self, ids):
-        """Result ids -> [(path, face box)] for the library."""
+        """Photo ids -> [(path, face box, video moment)] for the library."""
         with self.lock:
-            return [(self.paths[i], self.items.get(i, {}).get("box")) for i in ids if i in self.paths]
+            return [(self.paths[i], self.items.get(i, {}).get("box"), self.items.get(i, {}).get("t"))
+                    for i in ids if i in self.paths]
 
     def library_public(self):
         d = self.library.snapshot()
@@ -519,7 +1002,7 @@ class FaceSearchApp:
                 self.known_dirs.add(os.path.dirname(path))
                 items[k] = {"key": k, "id": pid, "name": os.path.basename(path), "folder": os.path.dirname(path),
                             "box": it.get("box") or [0.25, 0.25, 0.5, 0.5], "added": it.get("added", 0),
-                            "exists": os.path.isfile(path)}
+                            "exists": os.path.isfile(path), "video": E.is_video(path), "t": it.get("t")}
         cats = [{"id": c["id"], "name": c["name"], "created": c.get("created", 0), "keys": c["keys"]}
                 for c in d["categories"]]
         return {"items": items, "favorites": d["favorites"], "categories": cats}
@@ -529,9 +1012,11 @@ class FaceSearchApp:
         if not paths:
             raise ApiError(400, "Nothing to copy.")
         if target == "matched":
-            dest = E.make_matched_dir(self.folder)
+            if not self.folders:
+                raise ApiError(400, "Choose a folder to search.")
+            dest = E.make_matched_dir(self.folders[0])
         else:
-            dest = self.ask_dialog("folder", title="Choose where to copy the matching photos")
+            dest = self.ask_dialog("folder", title="copy")
             if not dest:
                 return {"cancelled": True}
         n = E.copy_files(paths, dest)
@@ -539,15 +1024,67 @@ class FaceSearchApp:
             self.known_dirs.add(os.path.normpath(dest))
         return {"dest": os.path.normpath(dest), "count": n}
 
+    def export(self, keys, fmt, name):
+        """Save favorites / a category as a ZIP or a PDF."""
+        d = self.library.snapshot()
+        paths = [d["items"][k]["path"] for k in keys if k in d["items"]]
+        paths = [p for p in paths if os.path.isfile(p)]
+        if fmt not in ("zip", "pdf"):
+            raise ApiError(400, "Bad request.")
+        if fmt == "pdf":
+            paths = [p for p in paths if not E.is_video(p)]
+        if not paths:
+            raise ApiError(400, "Nothing to export.")
+        name = re.sub(r'[\\/:*?"<>|\x00-\x1f\s]+', " ", name or "").strip(" .")[:60] or "album"
+        if self.dialogs_available:
+            target = self.ask_dialog("save", title="export", name=f"{name}.{fmt}", ext="." + fmt)
+            if not target:
+                return {"cancelled": True}
+        else:                                          # no file dialogs: use Downloads, never overwrite
+            base = os.path.join(os.path.expanduser("~"), "Downloads")
+            base = base if os.path.isdir(base) else os.path.expanduser("~")
+            target, k = os.path.join(base, f"{name}.{fmt}"), 1
+            while os.path.exists(target):
+                target, k = os.path.join(base, f"{name} ({k}).{fmt}"), k + 1
+        tmp = target + ".part"
+        try:
+            n = (A.export_zip if fmt == "zip" else A.export_pdf)(paths, tmp)
+            if not n:
+                raise ApiError(400, "Nothing to export.")
+            os.replace(tmp, target)
+        except OSError:
+            raise ApiError(400, "The file could not be saved there.")
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        with self.lock:
+            self.known_dirs.add(os.path.normpath(os.path.dirname(target)))
+        return {"dest": os.path.normpath(target), "dir": os.path.normpath(os.path.dirname(target)),
+                "count": n, "skipped": len(keys) - n}
+
     # ---------------------------------------------------------- native dialogs
     def ask_dialog(self, kind, **kw):
         if not self.dialogs_available:
             raise ApiError(501, "File dialogs are not available here. Type or paste the folder path instead.")
+        kw["title"] = DIALOG_TITLES[kw["title"]].get(self.lang, DIALOG_TITLES[kw["title"]]["en"])
         done = threading.Event()
         box = {}
         self.dialogs.put((kind, kw, box, done))
         done.wait()
         return box.get("result")
+
+
+def face_jpeg(im, box):
+    buf = io.BytesIO()
+    E.face_crop(im, box, 200).save(buf, "JPEG", quality=88)
+    return buf.getvalue()
+
+
+def _mtime(path):
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return 0
 
 
 # =================================================================== HTTP
@@ -608,12 +1145,52 @@ def make_handler(app, token, port):
             if not secrets.compare_digest(self.headers.get("X-Token") or q.get("t", [""])[0], token):
                 return self._json({"error": "Not allowed."}, 403)
             app.last_seen = time.time()
+            if self.headers.get("X-Lang"):
+                app.lang = self.headers["X-Lang"]
             try:
                 self._api(method, path, q)
+            except ConnectionError:                    # the window stopped listening (e.g. skipped a video)
+                self.close_connection = True
             except ApiError as e:
                 self._json({"error": str(e)}, e.status)
             except Exception as e:
                 self._json({"error": f"Unexpected error: {e}"}, 500)
+
+        def _media(self, path):
+            """Stream a video, with "Range" support so the player can jump around."""
+            size = os.path.getsize(path)
+            start, end, status = 0, size - 1, 200
+            m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range") or "")
+            if m and (m[1] or m[2]):
+                status = 206
+                if m[1]:
+                    start = int(m[1])
+                    end = min(int(m[2]), size - 1) if m[2] else size - 1
+                else:
+                    start = max(0, size - int(m[2]))
+                if start > end:
+                    return self._send(416, b"", "text/plain", {"Content-Range": f"bytes */{size}"})
+            self.send_response(status)
+            self.send_header("Content-Type", MEDIA_MIME.get(os.path.splitext(path)[1].lower(), "application/octet-stream"))
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            if status == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            left = end - start + 1
+            with open(path, "rb") as f:
+                f.seek(start)
+                while left > 0:
+                    chunk = f.read(min(1 << 18, left))
+                    if not chunk:
+                        self.close_connection = True
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+                    app.last_seen = time.time()
 
         def _static(self, path):
             if not WEB_DIR:
@@ -631,10 +1208,11 @@ def make_handler(app, token, port):
         def _api(self, method, path, q):
             parts = path.strip("/").split("/")[1:]          # after "api"
             route = (method, parts[0] if parts else "")
+            gid = q.get("g", [""])[0]                       # person (search group) the request is about
 
             if route == ("GET", "state"):
-                return self._json({"refs": app.refs_public(), "folder": app.folder, "recursive": app.recursive,
-                                   "trashName": E.TRASH_NAME, "dialogs": app.dialogs_available,
+                return self._json({"groups": app.groups_public(), "folders": app.folders, "recursive": app.recursive,
+                                   "videos": app.videos, "heic": E.HEIC, "saved": app.people_public(), "trashName": E.TRASH_NAME, "dialogs": app.dialogs_available,
                                    "platform": sys.platform, "appVersion": app_version(),
                                    **app.status()})
             if route == ("POST", "ping"):
@@ -643,28 +1221,81 @@ def make_handler(app, token, port):
             # --- reference faces
             if parts[0] == "refs":
                 if method == "GET" and len(parts) == 3 and parts[2] == "face":
-                    ref = next((r for r in app.refs if r["id"] == parts[1]), None)
+                    ref = app.find_ref(parts[1])
                     if not ref:
                         raise ApiError(404, "Unknown face.")
                     return self._send(200, ref["face_jpg"], "image/jpeg", {"Cache-Control": "max-age=86400"})
                 if method == "POST" and parts[1:] == ["pick"]:
-                    files = app.ask_dialog("files", title="Choose clear photos of the face") or []
-                    return self._json(self._add_refs([(f, os.path.basename(f)) for f in files]))
+                    files = app.ask_dialog("files", title="refs") or []
+                    return self._json(self._add_refs([(f, os.path.basename(f)) for f in files], gid))
                 if method == "POST" and parts[1:] == ["upload"]:
                     name = unquote(self.headers.get("X-Filename") or "photo")
                     data = self._body()
                     if len(data) > 60_000_000:
                         raise ApiError(413, "Photo too large.")
-                    return self._json(self._add_refs([(io.BytesIO(data), name)]))
+                    return self._json(self._add_refs([(io.BytesIO(data), name)], gid))
                 if method == "POST" and len(parts) == 3 and parts[2] == "delete":
-                    with app.lock:
-                        app.refs = [r for r in app.refs if r["id"] != parts[1]]
-                    return self._json({"refs": app.refs_public()})
+                    app.delete_ref(parts[1])
+                    return self._json({"groups": app.groups_public()})
+
+            # --- people of the search (with / without)
+            if method == "POST" and parts[0] == "groups":
+                b = self._json_body()
+                if len(parts) == 1:
+                    app.add_group(b.get("mode"))
+                elif len(parts) == 3:
+                    app.edit_group(parts[1], parts[2], b)
+                else:
+                    raise ApiError(404, "Unknown request.")
+                return self._json({"groups": app.groups_public()})
+
+            # --- saved people, and people found automatically
+            if parts[0] == "people":
+                if method == "GET":
+                    if len(parts) == 1:
+                        return self._json({"saved": app.people_public(), "found": app.clusters_public()})
+                    if len(parts) == 3 and parts[1] == "face":
+                        try:
+                            data = app.people.face(parts[2])
+                        except OSError:
+                            raise ApiError(404, "Unknown face.")
+                        return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=86400"})
+                    if len(parts) == 3 and parts[1] == "found":
+                        return self._json({"photos": app.cluster_photos(parts[2])})
+                    raise ApiError(404, "Unknown request.")
+                b = self._json_body()
+                out = {}
+                if len(parts) == 1:
+                    out["id"], out["merged"] = app.save_person(b.get("name"), b.get("group"), b.get("found"))
+                elif parts[1:] == ["scan"]:
+                    app.start_people()
+                    return self._json(app.status())
+                elif len(parts) == 4 and parts[1] == "found" and parts[3] == "hide":
+                    app.hide_cluster(parts[2])
+                elif len(parts) == 3 and parts[2] == "rename":
+                    app.people.rename(parts[1], b.get("name"))
+                elif len(parts) == 3 and parts[2] == "delete":
+                    app.people.delete(parts[1])
+                elif len(parts) == 3 and parts[2] == "forget":
+                    app.people.delete_sample(parts[1], str(b.get("sample")))
+                elif len(parts) == 3 and parts[2] == "use":
+                    app.only_person(parts[1])
+                else:
+                    raise ApiError(404, "Unknown request.")
+                return self._json({"saved": app.people_public(), "found": app.clusters_public(),
+                                   "groups": app.groups_public(), **out})
+
+            # --- duplicates
+            if route == ("GET", "dups"):
+                return self._json({"groups": app.dups_public()})
+            if method == "POST" and parts == ["dups", "scan"]:
+                app.start_dups()
+                return self._json(app.status())
 
             # --- recent faces (used before, stored on this computer)
             if parts[0] == "recent":
                 if method == "GET" and len(parts) == 1:
-                    return self._json({"recent": app.recent_public()})
+                    return self._json({"recent": app.recent_public(gid)})
                 if method == "GET" and len(parts) == 3 and parts[2] == "face":
                     try:
                         data = app.recent.face(parts[1])
@@ -672,20 +1303,22 @@ def make_handler(app, token, port):
                         raise ApiError(404, "Unknown face.")
                     return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=86400"})
                 if method == "POST" and len(parts) == 3 and parts[2] == "use":
-                    app.use_recent(parts[1])
-                    return self._json({"refs": app.refs_public(), "recent": app.recent_public()})
+                    app.use_recent(parts[1], gid)
+                    return self._json({"groups": app.groups_public(), "recent": app.recent_public(gid)})
                 if method == "POST" and len(parts) == 3 and parts[2] == "delete":
                     app.recent.forget(parts[1])
-                    return self._json({"recent": app.recent_public()})
+                    return self._json({"recent": app.recent_public(gid)})
                 if method == "POST" and parts[1:] == ["clear"]:
                     app.recent.forget()
-                    return self._json({"recent": app.recent_public()})
+                    return self._json({"recent": app.recent_public(gid)})
 
             # --- favorites & categories
             if parts[0] == "library":
                 if method == "GET" and len(parts) == 1:
                     return self._json(app.library_public())
                 b = self._json_body() if method == "POST" else {}
+                if method == "POST" and parts[1:] == ["export"]:
+                    return self._json(app.export([str(k) for k in b.get("keys", [])], b.get("format"), b.get("name")))
                 entries = app.lib_entries([int(i) for i in b.get("ids", [])])
                 keys = [str(k) for k in b.get("keys", [])]
                 out = {}
@@ -711,26 +1344,30 @@ def make_handler(app, token, port):
                     raise ApiError(404, "Unknown request.")
                 return self._json({**app.library_public(), **out})
 
-            # --- folder
-            if route == ("POST", "folder"):
+            # --- folders
+            if route == ("POST", "folders"):
                 if parts[1:] == ["pick"]:
-                    d = app.ask_dialog("folder", title="Choose the folder with your photos")
+                    d = app.ask_dialog("folder", title="folder")
+                    if d:
+                        app.add_folder(d)
+                elif parts[1:] == ["remove"]:
+                    app.remove_folder(self._json_body().get("folder"))
                 else:
                     d = (self._json_body().get("folder") or "").strip().strip('"')
                     if not os.path.isdir(d):
                         raise ApiError(400, "This folder does not exist.")
-                if d:
-                    with app.lock:
-                        app.folder = os.path.normpath(d)
-                        app.known_dirs.add(app.folder)
-                return self._json({"folder": app.folder})
+                    app.add_folder(d)
+                return self._json({"folders": app.folders})
+            if route == ("POST", "options"):
+                app.set_options(self._json_body())
+                return self._json({"recursive": app.recursive, "videos": app.videos})
 
             # --- search
             if route == ("POST", "search"):
                 if parts[1:] == ["stop"]:
                     app.stop_flag.set()
                     return self._json({"ok": True})
-                app.start_search(self._json_body().get("recursive", True))
+                app.start_search(self._json_body())
                 return self._json(app.status())
             if route == ("GET", "status"):
                 return self._json(app.status())
@@ -738,8 +1375,19 @@ def make_handler(app, token, port):
                 return self._json(app.results())
             if route == ("GET", "image") and len(parts) == 2:
                 size = q.get("size", ["thumb"])[0]
-                data = app.image(int(parts[1]), "full" if size == "full" else "thumb")
+                at = q.get("at", [None])[0]
+                data = app.image(int(parts[1]), "full" if size == "full" else "thumb", None if at is None else float(at))
                 return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=3600"})
+            if route == ("GET", "crop") and len(parts) == 2:
+                box = [float(v) for v in q.get("b", [""])[0].split(",")]
+                if len(box) != 4:
+                    raise ApiError(400, "Bad request.")
+                return self._send(200, app.crop(int(parts[1]), box), "image/jpeg", {"Cache-Control": "private, max-age=3600"})
+            if route == ("GET", "media") and len(parts) == 2:
+                pairs = app.paths_for([int(parts[1])])
+                if not pairs or not E.is_video(pairs[0][1]) or not os.path.isfile(pairs[0][1]):
+                    raise ApiError(404, "Unknown video.")
+                return self._media(pairs[0][1])
 
             # --- actions
             if route == ("POST", "delete"):
@@ -747,6 +1395,11 @@ def make_handler(app, token, port):
             if route == ("POST", "copy"):
                 b = self._json_body()
                 return self._json(app.copy([int(i) for i in b.get("ids", [])], b.get("target", "matched")))
+            if route == ("POST", "play"):                  # open a video in the PC's own player
+                pairs = app.paths_for([int(self._json_body().get("id", 0))])
+                if pairs and E.is_video(pairs[0][1]) and os.path.isfile(pairs[0][1]):
+                    E.open_with_system(pairs[0][1])
+                return self._json({"ok": True})
             if route == ("POST", "reveal"):
                 b = self._json_body()
                 if "id" in b:
@@ -759,11 +1412,11 @@ def make_handler(app, token, port):
 
             raise ApiError(404, "Unknown request.")
 
-        def _add_refs(self, sources):
+        def _add_refs(self, sources, gid):
             added, no_face = [], []
             for src, name in sources:
-                (added if app.add_ref(src, name) else no_face).append(name)
-            return {"refs": app.refs_public(), "added": added, "noFace": no_face}
+                (added if app.add_ref(src, name, gid) else no_face).append(name)
+            return {"groups": app.groups_public(), "added": added, "noFace": no_face}
 
     return Handler
 
@@ -847,6 +1500,11 @@ def run_dialog(root, kind, kw):
             res = filedialog.askopenfilenames(parent=root, title=kw.get("title"),
                                               filetypes=[("Images", pattern), ("All files", "*")])
             return [os.path.normpath(p) for p in res] if res else []
+        if kind == "save":
+            res = filedialog.asksaveasfilename(parent=root, title=kw.get("title"), initialfile=kw["name"],
+                                               defaultextension=kw["ext"],
+                                               filetypes=[(kw["ext"][1:].upper(), "*" + kw["ext"])])
+            return os.path.normpath(res) if res else None
         res = filedialog.askdirectory(parent=root, title=kw.get("title"), mustexist=True)
         return os.path.normpath(res) if res else None
     finally:
