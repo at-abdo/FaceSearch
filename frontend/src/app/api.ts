@@ -5,6 +5,48 @@ export interface Ref {
   name: string;
 }
 
+/** One person of the current search: must be in the photo ("with") or must not be ("without"). */
+export interface Group {
+  id: string;
+  mode: 'with' | 'without';
+  person: { id: string; name: string } | null;
+  refs: Ref[];
+}
+
+/** A person saved by name. */
+export interface Person {
+  id: string;
+  name: string;
+  /** ids of the saved faces */
+  samples: string[];
+}
+
+/** Someone found automatically in the folders. */
+export interface Found {
+  id: string;
+  /** number of photos */
+  count: number;
+  person: { id: string; name: string } | null;
+  faces: { id: number; box: number[] }[];
+}
+
+export interface People {
+  saved: Person[];
+  found: Found[];
+  groups?: Group[];
+  id?: string;
+  merged?: boolean;
+}
+
+export interface DupPhoto extends Photo {
+  size: number;
+}
+export interface DupGroup {
+  kind: 'exact' | 'similar';
+  /** best copy first */
+  photos: DupPhoto[];
+}
+
 export interface RecentFace {
   id: string;
   name: string;
@@ -14,27 +56,40 @@ export interface RecentFace {
   used: boolean;
 }
 
-export interface Item {
+/** What the photo viewer and grids show (a search result, a saved photo...). */
+export interface Photo {
   id: number;
   /** stable id of the file (for favorites / categories) */
   key: string;
   name: string;
   folder: string;
-  score: number;
-  faces: number;
-  /** Face box of the best match, as fractions of the image: x, y, w, h */
+  /** Face box, as fractions of the image: x, y, w, h */
   box: number[];
+  score?: number;
+  faces?: number;
+  exists?: boolean;
+  /** seconds since 1970 */
+  taken?: number;
+  w?: number;
+  h?: number;
+  video?: boolean;
+  /** video: length, best moment, and [moment, score] pairs (seconds) */
+  dur?: number;
+  t?: number | null;
+  hits?: [number, number][];
+  /** one box per person searched */
+  boxes?: number[][];
 }
 
-/** A photo saved in favorites or a category. */
-export interface LibItem {
-  key: string;
-  /** id for image / reveal / delete during this session */
-  id: number;
-  name: string;
-  /** full folder path */
-  folder: string;
-  box: number[];
+export interface Item extends Photo {
+  score: number;
+  /** likeness with the people who must NOT be in the photo */
+  avoid: number;
+  taken: number;
+}
+
+/** A photo saved in favorites or a category (folder = full path). */
+export interface LibItem extends Photo {
   added: number;
   exists: boolean;
 }
@@ -56,21 +111,9 @@ export interface Library {
   added?: number;
 }
 
-/** What the photo viewer and grids show (a search result or a saved photo). */
-export interface Photo {
-  id: number;
-  key: string;
-  name: string;
-  folder: string;
-  box: number[];
-  score?: number;
-  faces?: number;
-  exists?: boolean;
-}
+export type Phase = 'idle' | 'listing' | 'scanning' | 'grouping' | 'done' | 'error';
 
-export type Phase = 'idle' | 'listing' | 'scanning' | 'done' | 'error';
-
-export interface Status {
+export interface Job {
   phase: Phase;
   total?: number;
   todo?: number;
@@ -80,13 +123,25 @@ export interface Status {
   eta?: number;
   stopped?: boolean;
   error?: string;
+  /** 0..1 while grouping */
+  progress?: number;
   version: number;
 }
 
+/** The search job, plus the two other ones. Only one runs at a time (busy). */
+export interface Status extends Job {
+  busy: 'search' | 'people' | 'dups' | null;
+  people: Job;
+  dups: Job;
+}
+
 export interface AppState extends Status {
-  refs: Ref[];
-  folder: string;
+  groups: Group[];
+  folders: string[];
   recursive: boolean;
+  videos: boolean;
+  heic: boolean;
+  saved: Person[];
   trashName: string;
   dialogs: boolean;
   platform: string;
@@ -94,7 +149,7 @@ export interface AppState extends Status {
 }
 
 export interface RefsResult {
-  refs: Ref[];
+  groups: Group[];
   added: string[];
   noFace: string[];
 }
@@ -108,6 +163,8 @@ export interface Sel {
 /** Talks to the local Python server (127.0.0.1 only, token protected). */
 @Injectable({ providedIn: 'root' })
 export class Api {
+  /** language of the native file dialogs */
+  lang = 'en';
   readonly token = new URLSearchParams(location.search).get('t') ?? '';
 
   private async req<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
@@ -116,6 +173,7 @@ export class Api {
       method,
       headers: {
         'X-Token': this.token,
+        'X-Lang': this.lang,
         ...(body !== undefined && !raw ? { 'Content-Type': 'application/json' } : {}),
         ...headers,
       },
@@ -131,22 +189,39 @@ export class Api {
   results() { return this.req<{ version: number; items: Item[] }>('GET', 'results'); }
   ping() { return this.req<{ ok: boolean }>('POST', 'ping'); }
 
-  pickRefs() { return this.req<RefsResult>('POST', 'refs/pick'); }
-  uploadRef(file: File) {
-    return this.req<RefsResult>('POST', 'refs/upload', file, { 'X-Filename': encodeURIComponent(file.name) });
+  pickRefs(g: string) { return this.req<RefsResult>('POST', `refs/pick?g=${g}`); }
+  uploadRef(blob: Blob, name: string, g: string) {
+    return this.req<RefsResult>('POST', `refs/upload?g=${g}`, blob, { 'X-Filename': encodeURIComponent(name) });
   }
-  deleteRef(id: string) { return this.req<{ refs: Ref[] }>('POST', `refs/${id}/delete`); }
+  deleteRef(id: string) { return this.req<{ groups: Group[] }>('POST', `refs/${id}/delete`); }
   refFaceUrl(id: string) { return `/api/refs/${id}/face?t=${this.token}`; }
 
-  uploadPhoto(blob: Blob, name: string) {
-    return this.req<RefsResult>('POST', 'refs/upload', blob, { 'X-Filename': encodeURIComponent(name) });
-  }
+  addGroup(mode: Group['mode']) { return this.req<{ groups: Group[] }>('POST', 'groups', { mode }); }
+  deleteGroup(id: string) { return this.req<{ groups: Group[] }>('POST', `groups/${id}/delete`); }
+  setGroupMode(id: string, mode: Group['mode']) { return this.req<{ groups: Group[] }>('POST', `groups/${id}/mode`, { mode }); }
+  setGroupPerson(id: string, person: string) { return this.req<{ groups: Group[] }>('POST', `groups/${id}/person`, { person }); }
 
-  recent() { return this.req<{ recent: RecentFace[] }>('GET', 'recent'); }
-  useRecent(id: string) { return this.req<{ refs: Ref[]; recent: RecentFace[] }>('POST', `recent/${id}/use`); }
-  forgetRecent(id: string) { return this.req<{ recent: RecentFace[] }>('POST', `recent/${id}/delete`); }
+  recent(g: string) { return this.req<{ recent: RecentFace[] }>('GET', `recent?g=${g}`); }
+  useRecent(id: string, g: string) { return this.req<{ groups: Group[]; recent: RecentFace[] }>('POST', `recent/${id}/use?g=${g}`); }
+  forgetRecent(id: string, g: string) { return this.req<{ recent: RecentFace[] }>('POST', `recent/${id}/delete?g=${g}`); }
   clearRecent() { return this.req<{ recent: RecentFace[] }>('POST', 'recent/clear'); }
   recentFaceUrl(id: string) { return `/api/recent/${id}/face?t=${this.token}`; }
+
+  people() { return this.req<People>('GET', 'people'); }
+  /** from: a search group, or someone found automatically */
+  savePerson(name: string, from: { group?: string; found?: string }) { return this.req<People>('POST', 'people', { name, ...from }); }
+  renamePerson(id: string, name: string) { return this.req<People>('POST', `people/${id}/rename`, { name }); }
+  deletePerson(id: string) { return this.req<People>('POST', `people/${id}/delete`); }
+  /** makes this person the only one searched */
+  usePerson(id: string) { return this.req<People>('POST', `people/${id}/use`); }
+  scanPeople() { return this.req<Status>('POST', 'people/scan'); }
+  foundPhotos(id: string) { return this.req<{ photos: Photo[] }>('GET', `people/found/${id}`); }
+  hideFound(id: string) { return this.req<People>('POST', `people/found/${id}/hide`); }
+  personFaceUrl(sample: string) { return `/api/people/face/${sample}?t=${this.token}`; }
+  cropUrl(id: number, box: number[]) { return `/api/crop/${id}?b=${box.join(',')}&t=${this.token}`; }
+
+  scanDups() { return this.req<Status>('POST', 'dups/scan'); }
+  dups() { return this.req<{ groups: DupGroup[] }>('GET', 'dups'); }
 
   library() { return this.req<Library>('GET', 'library'); }
   favorite(sel: Sel, on: boolean) { return this.req<Library>('POST', 'library/favorite', { ...sel, on }); }
@@ -156,13 +231,24 @@ export class Api {
   addToCategory(id: string, sel: Sel) { return this.req<Library>('POST', `library/categories/${id}/add`, sel); }
   removeFromCategory(id: string, keys: string[]) { return this.req<Library>('POST', `library/categories/${id}/remove`, { keys }); }
 
-  pickFolder() { return this.req<{ folder: string }>('POST', 'folder/pick'); }
-  setFolder(folder: string) { return this.req<{ folder: string }>('POST', 'folder', { folder }); }
+  exportAlbum(keys: string[], format: 'zip' | 'pdf', name: string) {
+    return this.req<{ dest?: string; dir?: string; count?: number; skipped?: number; cancelled?: boolean }>(
+      'POST', 'library/export', { keys, format, name });
+  }
 
-  search(recursive: boolean) { return this.req<Status>('POST', 'search', { recursive }); }
+  pickFolder() { return this.req<{ folders: string[] }>('POST', 'folders/pick'); }
+  addFolder(folder: string) { return this.req<{ folders: string[] }>('POST', 'folders', { folder }); }
+  removeFolder(folder: string) { return this.req<{ folders: string[] }>('POST', 'folders/remove', { folder }); }
+  setOptions(o: { recursive?: boolean; videos?: boolean }) { return this.req<unknown>('POST', 'options', o); }
+
+  search() { return this.req<Status>('POST', 'search', {}); }
   stop() { return this.req<{ ok: boolean }>('POST', 'search/stop'); }
 
-  imageUrl(id: number, size: 'thumb' | 'full' = 'thumb') { return `/api/image/${id}?size=${size}&t=${this.token}`; }
+  imageUrl(id: number, size: 'thumb' | 'full' = 'thumb', at?: number | null) {
+    return `/api/image/${id}?size=${size}${at != null ? '&at=' + at : ''}&t=${this.token}`;
+  }
+  mediaUrl(id: number) { return `/api/media/${id}?t=${this.token}`; }
+  play(id: number) { return this.req<{ ok: boolean }>('POST', 'play', { id }); }
 
   delete(ids: number[]) { return this.req<{ deleted: number[]; failed: number[] }>('POST', 'delete', { ids }); }
   copy(ids: number[], target: 'matched' | 'pick') {

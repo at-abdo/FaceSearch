@@ -9,6 +9,8 @@ __pycache__/
 
 # Files the app writes at run time
 face_search_error.log
+.facesearch_cache.npz
+.facesearch_cache.npz.tmp
 .facesearch_cache.pkl
 .facesearch_cache.pkl.tmp
 .facesearch_output

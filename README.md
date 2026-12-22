@@ -2,6 +2,13 @@
 
 Find every photo of someone in a folder. Add one or more photos of their face, pick a folder, and the app shows every image that contains that face. Everything runs on the PC. No photo is uploaded.
 
+- **People**: save someone by name and search for them in one click, or let the app group everyone it finds in your photos.
+- **Several people**: photos where two people are together ("with"), or without someone ("without").
+- **Videos** too, with the moments where the person appears, and iPhone photos (`.heic`).
+- **Several folders at once**, results sorted or filtered by date.
+- **Duplicates**: exact copies and smaller/recompressed copies (WhatsApp).
+- **Favorites and categories** (albums), with a slideshow and export to ZIP or PDF.
+- English, French and Arabic.
 - **Remove**: takes the photo out of the results only.
 - **Delete**: moves the file to the Recycle Bin.
 - **Copy to "matched"**: copies the found photos into a new `matched` folder (`matched1`, `matched2`…) inside the searched folder. The originals stay where they are.
@@ -11,7 +18,8 @@ Find every photo of someone in a folder. Add one or more photos of their face, p
 | Path | What it is |
 |---|---|
 | `face_search.py` | App + local web server (Python). Opens the interface in an Edge/Chrome app window |
-| `engine.py` | Face detection/recognition (OpenCV YuNet + SFace), cache, copy, Recycle Bin |
+| `engine.py` | Face detection/recognition (OpenCV YuNet + SFace), videos, dates, cache, copy, Recycle Bin |
+| `analysis.py` | Matching several people, grouping faces, duplicates, ZIP/PDF export |
 | `win_integration.py` | Windows Start menu / Desktop shortcuts + Settings › Apps entry (portable version) |
 | `frontend/` | Interface (Angular) |
 | `models/` | The two face AI models (`.onnx`) |

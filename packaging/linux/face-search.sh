@@ -55,4 +55,10 @@ $(install_hint)"
     fi
 fi
 
+# iPhone photos (.heic): optional, tried once - the app works without it.
+if [ ! -f "$VENV/.heic-done" ]; then
+    "$VENV/bin/python" -m pip install --quiet pillow-heif >/dev/null 2>&1 || echo "Note: iPhone .heic photos can't be read on this system."
+    touch "$VENV/.heic-done"
+fi
+
 exec "$VENV/bin/python" face_search.py "$@"

@@ -5,6 +5,9 @@
     <button [class.on]="page() === 'search'" (click)="go('search')" [attr.aria-current]="page() === 'search' ? 'page' : null">
       <app-icon name="search" [size]="20" /><span>{{ t('Search') }}</span>
     </button>
+    <button [class.on]="page() === 'people'" (click)="go('people')" [attr.aria-current]="page() === 'people' ? 'page' : null">
+      <app-icon name="people" [size]="20" /><span>{{ t('People') }}</span>
+    </button>
     <button [class.on]="page() === 'favorites'" (click)="go('favorites')" [attr.aria-current]="page() === 'favorites' ? 'page' : null">
       <app-icon name="star" [size]="20" /><span>{{ t('Favorites') }}</span>
       @if (navCounts().favorites) { <em>{{ navCounts().favorites }}</em> }
@@ -12,6 +15,9 @@
     <button [class.on]="page() === 'categories'" (click)="go('categories')" [attr.aria-current]="page() === 'categories' ? 'page' : null">
       <app-icon name="album" [size]="20" /><span>{{ t('Categories') }}</span>
       @if (navCounts().categories) { <em>{{ navCounts().categories }}</em> }
+    </button>
+    <button [class.on]="page() === 'duplicates'" (click)="go('duplicates')" [attr.aria-current]="page() === 'duplicates' ? 'page' : null">
+      <app-icon name="copy" [size]="20" /><span>{{ t('Duplicates') }}</span>
     </button>
     <span class="spacer"></span>
     <button [class.on]="page() === 'about'" (click)="go('about')" [attr.aria-current]="page() === 'about' ? 'page' : null">
@@ -31,74 +37,108 @@
 
     <div class="steps">
       <!-- Step 1: face -->
-      <section class="step" [class.done]="refs().length">
+      <section class="step" [class.done]="facesReady()">
         <div class="step-head">
-          <span class="num">@if (refs().length) { <app-icon name="check" [size]="13" [stroke]="3" /> } @else { 1 }</span>
+          <span class="num">@if (facesReady()) { <app-icon name="check" [size]="13" [stroke]="3" /> } @else { 1 }</span>
           <h2>{{ t('Who are you looking for?') }}</h2>
         </div>
-        <div class="faces">
-          @for (r of refs(); track r.id) {
-            <div class="face" [title]="r.name">
-              <img [src]="api.refFaceUrl(r.id)" alt="" />
-              <button class="face-x" (click)="removeRef(r.id)" [attr.aria-label]="t('Remove')">
-                <app-icon name="x" [size]="11" [stroke]="3" />
-              </button>
-            </div>
-          }
-          <div class="add-wrap">
-            <button class="face add" [class.open]="addMenu()" (click)="toggleAddMenu($event)" [disabled]="addingRef()"
-                    [title]="t('Add a face photo')" [attr.aria-label]="t('Add a face photo')"
-                    aria-haspopup="menu" [attr.aria-expanded]="addMenu()">
-              @if (addingRef()) { <span class="spinner"></span> } @else { <app-icon name="plus" [size]="20" /> }
-            </button>
-            @if (addMenu()) {
-              <div class="add-menu" role="menu" (click)="$event.stopPropagation()"
-                   [style.top.px]="menuPos().top" [style.left.px]="menuPos().left">
-                <button role="menuitem" (click)="addFrom('device')">
-                  <span class="mi"><app-icon name="upload" [size]="18" /></span>
-                  <span class="mt"><b>{{ t('Import from device') }}</b><small>{{ t('Photos on this computer') }}</small></span>
-                </button>
-                <button role="menuitem" (click)="addFrom('camera')">
-                  <span class="mi"><app-icon name="camera" [size]="18" /></span>
-                  <span class="mt"><b>{{ t('Take a photo') }}</b><small>{{ t('Use your camera') }}</small></span>
-                </button>
-                <button role="menuitem" (click)="addFrom('recent')">
-                  <span class="mi"><app-icon name="clock" [size]="18" /></span>
-                  <span class="mt"><b>{{ t('Recent faces') }}</b>
-                    <small>{{ recentList().length === 1 ? t('1 saved') : recentList().length ? t('{n} saved', { n: recentList().length }) : t('Faces you used before') }}</small></span>
-                  @if (recentList().length) {
-                    <span class="mini-faces">
-                      @for (r of recentList().slice(0, 3); track r.id) { <img [src]="api.recentFaceUrl(r.id)" alt="" /> }
-                    </span>
-                  }
-                </button>
+        @for (g of groups(); track g.id; let i = $index) {
+          <div class="who" [class.multi]="groups().length > 1" [class.without]="g.mode === 'without'">
+            @if (groups().length > 1 || g.person) {
+              <div class="who-head">
+                <b>{{ g.person?.name ?? t('Person {n}', { n: i + 1 }) }}</b>
+                @if (groups().length > 1) {
+                  <div class="seg tiny" role="group">
+                    <button [class.on]="g.mode === 'with'" [attr.aria-pressed]="g.mode === 'with'" (click)="setMode(g, 'with')">{{ t('With') }}</button>
+                    <button [class.on]="g.mode === 'without'" [attr.aria-pressed]="g.mode === 'without'" (click)="setMode(g, 'without')">{{ t('Without') }}</button>
+                  </div>
+                  <button class="icon-btn tiny" (click)="removeGroup(g)" [title]="t('Remove this person')" [attr.aria-label]="t('Remove this person')"><app-icon name="x" [size]="13" /></button>
+                }
               </div>
             }
+            <div class="faces">
+              @for (r of g.refs; track r.id) {
+                <div class="face" [title]="r.name">
+                  <img [src]="api.refFaceUrl(r.id)" alt="" />
+                  <button class="face-x" (click)="removeRef(r.id)" [attr.aria-label]="t('Remove')">
+                    <app-icon name="x" [size]="11" [stroke]="3" />
+                  </button>
+                </div>
+              }
+              <div class="add-wrap">
+                <button class="face add" [class.open]="addMenu() === g.id" (click)="toggleAddMenu($event, g)" [disabled]="addingRef()"
+                        [title]="t('Add a face photo')" [attr.aria-label]="t('Add a face photo')"
+                        aria-haspopup="menu" [attr.aria-expanded]="addMenu() === g.id">
+                  @if (addingRef() && addTo() === g.id) { <span class="spinner"></span> } @else { <app-icon name="plus" [size]="20" /> }
+                </button>
+              </div>
+            </div>
+            @if (g.refs.length && !g.person) {
+              <button class="link small" (click)="nameDialog.set({ mode: 'person', id: g.id, value: '' })"><app-icon name="user" [size]="13" /> {{ t('Save this person with a name') }}</button>
+            }
           </div>
-        </div>
+        }
+        @if (addMenu()) {
+          <div class="add-menu" role="menu" (click)="$event.stopPropagation()"
+               [style.top.px]="menuPos().top" [style.left.px]="menuPos().left">
+            <button role="menuitem" (click)="addFrom('device')">
+              <span class="mi"><app-icon name="upload" [size]="18" /></span>
+              <span class="mt"><b>{{ t('Import from device') }}</b><small>{{ t('Photos on this computer') }}</small></span>
+            </button>
+            <button role="menuitem" (click)="addFrom('camera')">
+              <span class="mi"><app-icon name="camera" [size]="18" /></span>
+              <span class="mt"><b>{{ t('Take a photo') }}</b><small>{{ t('Use your camera') }}</small></span>
+            </button>
+            <button role="menuitem" (click)="addFrom('recent')">
+              <span class="mi"><app-icon name="clock" [size]="18" /></span>
+              <span class="mt"><b>{{ t('Recent faces') }}</b>
+                <small>{{ recentList().length === 1 ? t('1 saved') : recentList().length ? t('{n} saved', { n: recentList().length }) : t('Faces you used before') }}</small></span>
+              @if (recentList().length) {
+                <span class="mini-faces">
+                  @for (r of recentList().slice(0, 3); track r.id) { <img [src]="api.recentFaceUrl(r.id)" alt="" /> }
+                </span>
+              }
+            </button>
+            @if (saved().length) {
+              <button role="menuitem" (click)="addFrom('people')">
+                <span class="mi"><app-icon name="people" [size]="18" /></span>
+                <span class="mt"><b>{{ t('Saved people') }}</b><small>{{ t('Choose by name') }}</small></span>
+                <span class="mini-faces">
+                  @for (p of saved().slice(0, 3); track p.id) { <img [src]="api.personFaceUrl(p.samples[0])" alt="" /> }
+                </span>
+              </button>
+            }
+          </div>
+        }
         <p class="hint">
-          {{ refs().length ? t('Add 2–3 different photos for better results.') : t('Click + or drop a clear photo of the face here.') }}
+          {{ groups().length > 1 ? t('“With”: everyone must be in the same photo. “Without”: hides photos with that person.')
+             : facesReady() ? t('Add 2–3 different photos for better results.') : t('Click + or drop a clear photo of the face here.') }}
         </p>
-        <input id="ref-file" type="file" accept="image/*" multiple hidden (change)="onFileInput($event)" />
+        @if (facesReady() && groups().length < 4) {
+          <button class="link small" (click)="addGroup()"><app-icon name="plus" [size]="13" /> {{ t('Add another person (with / without)') }}</button>
+        }
+        <input id="ref-file" type="file" accept="image/*,.heic,.heif" multiple hidden (change)="onFileInput($event)" />
       </section>
 
       <!-- Step 2: folder -->
-      <section class="step" [class.done]="folder()">
+      <section class="step" [class.done]="folders().length">
         <div class="step-head">
-          <span class="num">@if (folder()) { <app-icon name="check" [size]="13" [stroke]="3" /> } @else { 2 }</span>
+          <span class="num">@if (folders().length) { <app-icon name="check" [size]="13" [stroke]="3" /> } @else { 2 }</span>
           <h2>{{ t('Where should I look?') }}</h2>
         </div>
-        <button class="folder-card" (click)="pickFolder()" [class.unset]="!folder()">
-          <span class="folder-ico"><app-icon name="folder" [size]="20" /></span>
-          <span class="folder-txt">
-            @if (folder()) {
-              <strong>{{ folderName() }}</strong>
-              <small [title]="folder()">{{ folder() }}</small>
-            } @else {
-              <strong>{{ t('Choose a folder') }}</strong>
-            }
-          </span>
-          @if (folder()) { <span class="folder-change">{{ t('Change') }}</span> }
+        @for (f of folders(); track f) {
+          <div class="folder-card">
+            <span class="folder-ico"><app-icon name="folder" [size]="20" /></span>
+            <span class="folder-txt">
+              <strong>{{ baseName(f) }}</strong>
+              <small [title]="f"><bdi>{{ f }}</bdi></small>
+            </span>
+            <button class="icon-btn tiny" (click)="removeFolder(f)" [title]="t('Don’t search here')" [attr.aria-label]="t('Don’t search here')"><app-icon name="x" [size]="14" /></button>
+          </div>
+        }
+        <button class="folder-card unset" (click)="pickFolder()">
+          <span class="folder-ico"><app-icon name="folderPlus" [size]="20" /></span>
+          <span class="folder-txt"><strong>{{ folders().length ? t('Add another folder') : t('Choose a folder') }}</strong></span>
         </button>
         @if (editingPath() || !dialogsOk()) {
           <input class="path-input" [value]="folderInput()" (input)="folderInput.set($any($event.target).value)"
@@ -107,9 +147,14 @@
           <button class="link small" (click)="editingPath.set(true)">{{ t('Or paste a folder path, then press Enter') }}</button>
         }
         <label class="switch">
-          <input type="checkbox" [checked]="recursive()" (change)="recursive.set($any($event.target).checked)" />
+          <input type="checkbox" [checked]="recursive()" (change)="setOption({ recursive: $any($event.target).checked })" />
           <span class="track"><span class="knob"></span></span>
           {{ t('Include subfolders') }}
+        </label>
+        <label class="switch">
+          <input type="checkbox" [checked]="videos()" (change)="setOption({ videos: $any($event.target).checked })" />
+          <span class="track"><span class="knob"></span></span>
+          {{ t('Search in videos too (slower)') }}
         </label>
       </section>
 
@@ -122,10 +167,11 @@
         @if (scanning()) {
           <button class="btn big stop" (click)="stop()"><app-icon name="stop" /> {{ t('Stop') }}</button>
         } @else {
-          <button class="btn big primary" (click)="search()" [disabled]="!!searchBlocker()">
+          <button class="btn big primary" (click)="search()" [disabled]="!!searchBlocker() || otherBusy()">
             <app-icon name="search" [stroke]="2.2" /> {{ hasSearched() ? t('Search again') : t('Search photos') }}
           </button>
           @if (searchBlocker()) { <p class="hint center">{{ searchBlocker() }}</p> }
+          @else if (otherBusy()) { <p class="hint center">{{ t('Wait: Face Search is still reading your photos on another page.') }}</p> }
         }
       </section>
     </div>
@@ -136,6 +182,7 @@
         <div class="seg" role="group" [attr.aria-label]="t('Language')">
           <button [class.on]="lang() === 'en'" (click)="lang.set('en')">EN</button>
           <button [class.on]="lang() === 'fr'" (click)="lang.set('fr')">FR</button>
+          <button [class.on]="lang() === 'ar'" (click)="lang.set('ar')">ع</button>
         </div>
         <button class="icon-btn" (click)="cycleTheme()" [title]="t('Theme') + ': ' + t(theme() === 'auto' ? 'Auto' : theme() === 'light' ? 'Light' : 'Dark')">
           <app-icon [name]="themeIcon()" />
@@ -175,6 +222,32 @@
       }
     </header>
 
+    @if (hasSearched() && items().length) {
+      <div class="filters">
+        <label>{{ t('Sort') }}
+          <select [value]="sort()" (change)="sort.set($any($event.target).value)">
+            <option value="score" [selected]="sort() === 'score'">{{ t('Best match first') }}</option>
+            <option value="new" [selected]="sort() === 'new'">{{ t('Newest first') }}</option>
+            <option value="old" [selected]="sort() === 'old'">{{ t('Oldest first') }}</option>
+          </select>
+        </label>
+        <label>{{ t('Date') }}
+          <select (change)="setPeriod($any($event.target).value)">
+            <option value="all" [selected]="period() === 'all'">{{ t('All dates') }}</option>
+            @for (y of years(); track y.year) { <option [value]="y.year" [selected]="period() === y.year">{{ y.year }} ({{ y.count }})</option> }
+            <option value="custom" [selected]="period() === 'custom'">{{ t('Choose dates…') }}</option>
+          </select>
+        </label>
+        @if (period() === 'custom') {
+          <label>{{ t('From') }} <input type="date" [value]="from()" (change)="from.set($any($event.target).value)" /></label>
+          <label>{{ t('To') }} <input type="date" [value]="to()" (change)="to.set($any($event.target).value)" /></label>
+        }
+        @if (period() !== 'all') { <button class="link" (click)="setPeriod('all')">{{ t('Show all dates') }}</button> }
+        <span class="spacer"></span>
+        <button class="btn sm" (click)="startSlideshow(visible())" [disabled]="!visible().length"><app-icon name="play" [size]="14" /> {{ t('Slideshow') }}</button>
+      </div>
+    }
+
     @if (scanning()) {
       <div class="progress-card">
         <div class="progress-top">
@@ -202,7 +275,7 @@
       <div class="notice"><app-icon name="info" [size]="16" /> {{ t('Search stopped — showing what was found so far.') }}</div>
     }
     @if (status().phase === 'error') {
-      <div class="notice err"><app-icon name="alert" [size]="16" /> {{ status().error }}</div>
+      <div class="notice err"><app-icon name="alert" [size]="16" /> {{ t(status().error ?? '') }}</div>
     }
     @if (removedCount()) {
       <div class="notice">
@@ -231,7 +304,7 @@
           } @else {
             <div class="hero-ico muted"><app-icon name="image" [size]="40" [stroke]="1.6" /></div>
             <h3>{{ t('No matching photos') }}</h3>
-            <p>{{ t('Try moving the slider towards “Loose”, or add more photos of the face.') }}</p>
+            <p>{{ period() !== 'all' ? t('Nothing for these dates. Try “All dates”.') : t('Try moving the slider towards “Loose”, or add more photos of the face.') }}</p>
           }
         </div>
       } @else {
@@ -240,13 +313,14 @@
             <article class="card" [class.sel]="isSel(it.id)" (click)="onCardClick($event, i)" tabindex="0"
                      (keydown.enter)="onCardClick($any($event), i)">
               <div class="thumb">
-                <img [src]="api.imageUrl(it.id)" loading="lazy" decoding="async" alt="" [style.object-position]="facePos(it)" />
+                <img [src]="thumbUrl(it)" loading="lazy" decoding="async" alt="" [style.object-position]="facePos(it)" />
                 <button class="check" (click)="toggleSel($event, i)" [attr.aria-label]="t('Select')" [attr.aria-pressed]="isSel(it.id)">
                   <app-icon name="check" [size]="13" [stroke]="3" />
                 </button>
                 <span class="badge" [class]="'badge ' + level(it.score)" [title]="t('Match score') + ': ' + it.score.toFixed(2)">
                   {{ levelLabel(it.score) }}
                 </span>
+                @if (it.video) { <span class="vid-mark"><app-icon name="play" [size]="12" /> {{ clock(it.dur) }}</span> }
                 @if (isFav(it)) { <span class="fav-mark"><app-icon name="starFill" [size]="14" /></span> }
                 <div class="actions">
                   <button (click)="cardAction($event, 'fav', it)" [class.on]="isFav(it)"
@@ -269,7 +343,7 @@
               </div>
               <div class="meta">
                 <span class="name" [title]="it.name">{{ it.name }}</span>
-                <span class="sub">{{ it.folder || t('main folder') }}</span>
+                <span class="sub">{{ sort() === 'score' ? (it.folder || t('main folder')) : date(it.taken) }}</span>
               </div>
             </article>
           }
@@ -291,6 +365,10 @@
       </div>
     }
   </main>
+  } @else if (page() === 'people') {
+  <people-page [app]="self" [grid]="photoGrid" />
+  } @else if (page() === 'duplicates') {
+  <dups-page [app]="self" />
   } @else if (page() === 'favorites') {
   <!-- ============================================================ FAVORITES -->
   <main class="main">
@@ -300,7 +378,10 @@
         <span class="count">{{ num(favPhotos().length) }}</span>
       </div>
       <div class="spacer"></div>
-      @if (favPhotos().length) { <ng-container *ngTemplateOutlet="densitySeg" /> }
+      @if (favPhotos().length) {
+        <ng-container *ngTemplateOutlet="densitySeg" />
+        <ng-container *ngTemplateOutlet="albumActions; context: { $implicit: favPhotos() }" />
+      }
     </header>
     <div class="scroller">
       @if (favPhotos().length) {
@@ -320,7 +401,7 @@
   <main class="main">
     @if (category(); as cat) {
       <header class="toolbar">
-        <button class="icon-btn" (click)="go('categories')" [attr.aria-label]="t('All categories')" [title]="t('All categories')">
+        <button class="icon-btn flip" (click)="go('categories')" [attr.aria-label]="t('All categories')" [title]="t('All categories')">
           <app-icon name="left" [size]="20" />
         </button>
         <div class="title">
@@ -328,7 +409,10 @@
           <span class="count">{{ num(catPhotos().length) }}</span>
         </div>
         <div class="spacer"></div>
-        @if (catPhotos().length) { <ng-container *ngTemplateOutlet="densitySeg" /> }
+        @if (catPhotos().length) {
+          <ng-container *ngTemplateOutlet="densitySeg" />
+          <ng-container *ngTemplateOutlet="albumActions; context: { $implicit: catPhotos() }" />
+        }
         <button class="btn" (click)="nameDialog.set({ mode: 'rename', id: cat.id, value: cat.name })">
           <app-icon name="pencil" [size]="16" /> {{ t('Rename') }}
         </button>
@@ -367,7 +451,7 @@
               <button class="cat-card" (click)="go('categories', c.id)">
                 <span class="cat-cover" [attr.data-n]="catCover(c).length">
                   @for (p of catCover(c); track p.key) {
-                    <img [src]="api.imageUrl(p.id)" alt="" loading="lazy" [style.object-position]="facePos(p)" />
+                    <img [src]="thumbUrl(p)" alt="" loading="lazy" [style.object-position]="facePos(p)" />
                   } @empty {
                     <span class="cat-cover-empty"><app-icon name="album" [size]="34" [stroke]="1.5" /></span>
                   }
@@ -439,10 +523,14 @@
           <ul class="ticks">
             <li>{{ t('Face search in thousands of photos (fast, uses all processor cores)') }}</li>
             <li>{{ t('Add a face from a file, the camera or recent faces') }}</li>
-            <li>{{ t('Favorites and categories (albums)') }}</li>
+            <li>{{ t('Save people by name, or let the app group everyone it finds') }}</li>
+            <li>{{ t('Search for several people together, or leave someone out') }}</li>
+            <li>{{ t('Videos and iPhone photos (HEIC), several folders at once, filter by date') }}</li>
+            <li>{{ t('Favorites and categories (albums), slideshow, export to ZIP or PDF') }}</li>
+            <li>{{ t('Find duplicate photos') }}</li>
             <li>{{ t('Copy matches to a new “matched” folder in one click') }}</li>
             <li>{{ t('Remove from results / delete to the {trash}', { trash: trash() }) }}</li>
-            <li>{{ t('Light and dark theme, English and French') }}</li>
+            <li>{{ t('Light and dark theme; English, French and Arabic') }}</li>
           </ul>
         </section>
 
@@ -479,16 +567,32 @@
   </div>
 </ng-template>
 
+<ng-template #albumActions let-list>
+  <button class="btn" (click)="startSlideshow(list)"><app-icon name="play" [size]="16" /> {{ t('Slideshow') }}</button>
+  <div class="export-wrap" (click)="$event.stopPropagation()">
+    <button class="btn" (click)="exportMenu.set(!exportMenu())" [disabled]="exporting()" aria-haspopup="menu" [attr.aria-expanded]="exportMenu()">
+      @if (exporting()) { <span class="spinner"></span> } @else { <app-icon name="external" [size]="16" /> } {{ t('Export') }}
+    </button>
+    @if (exportMenu()) {
+      <div class="add-menu drop-menu" role="menu">
+        <button role="menuitem" (click)="exportAlbum('zip')"><span class="mt"><b>ZIP</b><small>{{ t('Original photos and videos, to send') }}</small></span></button>
+        <button role="menuitem" (click)="exportAlbum('pdf')"><span class="mt"><b>PDF</b><small>{{ t('One photo per page, to read or print') }}</small></span></button>
+      </div>
+    }
+  </div>
+</ng-template>
+
 <ng-template #photoGrid let-list let-cat="cat">
   <div class="grid" [class]="'grid d-' + density()">
     @for (p of list; track p.key; let i = $index) {
       <article class="card" [class.missing]="!p.exists" tabindex="0" (click)="p.exists && openPhoto(i)" (keydown.enter)="p.exists && openPhoto(i)">
         <div class="thumb">
           @if (p.exists) {
-            <img [src]="api.imageUrl(p.id)" loading="lazy" decoding="async" alt="" [style.object-position]="facePos(p)" />
+            <img [src]="thumbUrl(p)" loading="lazy" decoding="async" alt="" [style.object-position]="facePos(p)" />
           } @else {
             <div class="missing-ph"><app-icon name="image" [size]="28" [stroke]="1.6" /><span>{{ t('File not found') }}</span></div>
           }
+          @if (p.video) { <span class="vid-mark"><app-icon name="play" [size]="12" /></span> }
           @if (isFav(p)) { <span class="fav-mark"><app-icon name="starFill" [size]="14" /></span> }
           <div class="actions">
             <button (click)="cardAction($event, 'fav', p)" [class.on]="isFav(p)"
@@ -520,12 +624,12 @@
   <div class="viewer" (click)="viewer.set(null)">
     <div class="viewer-top" (click)="$event.stopPropagation()">
       <div class="viewer-title">
-        <strong>{{ cur.name }}</strong>
-        <small>{{ page() === 'search' ? (cur.folder || t('main folder')) : shortFolder(cur.folder) }} · {{ t('{a} of {b}', { a: (viewer() ?? 0) + 1, b: viewerList().length }) }}</small>
+        <strong><bdi>{{ cur.name }}</bdi></strong>
+        <small><bdi>{{ page() === 'search' ? (cur.folder || t('main folder')) : shortFolder(cur.folder) }}</bdi> · @if (cur.taken) { <bdi>{{ date(cur.taken) }}</bdi> · } {{ t('{a} of {b}', { a: (viewer() ?? 0) + 1, b: viewerList().length }) }}</small>
       </div>
       @if (cur.score !== undefined) {
         <span class="badge" [class]="'badge ' + level(cur.score)">{{ levelLabel(cur.score) }}</span>
-        <span class="viewer-faces">{{ cur.faces === 1 ? t('1 face in this photo') : t('{n} faces in this photo', { n: cur.faces ?? 0 }) }}</span>
+        @if (cur.faces) { <span class="viewer-faces">{{ cur.faces === 1 ? t('1 face in this photo') : t('{n} faces in this photo', { n: cur.faces ?? 0 }) }}</span> }
       }
       <span class="spacer"></span>
       <button class="btn ghost-light" [class.fav-on]="isFav(cur)" (click)="toggleFav(cur)">
@@ -543,17 +647,39 @@
       <button class="btn danger" (click)="askDelete([cur.id])"><app-icon name="trash" [size]="16" /> {{ t('Delete') }}</button>
       <button class="icon-btn light" (click)="viewer.set(null)" [attr.aria-label]="t('Close')"><app-icon name="x" /></button>
     </div>
-    <div class="viewer-stage">
+    <div class="viewer-stage" dir="ltr">
       <button class="nav prev" (click)="step(-1); $event.stopPropagation()" [attr.aria-label]="t('Previous')"><app-icon name="left" [size]="26" /></button>
       <div class="viewer-img" (click)="$event.stopPropagation()">
         @for (c of [cur]; track c.id) {
-          <img [src]="api.imageUrl(c.id, 'full')" alt="" />
-          <div class="facebox" [style.left.%]="c.box[0] * 100" [style.top.%]="c.box[1] * 100"
-               [style.width.%]="c.box[2] * 100" [style.height.%]="c.box[3] * 100"></div>
+          @if (c.video && !videoFailed()) {
+            <video #player controls autoplay [src]="api.mediaUrl(c.id)" (loadedmetadata)="onVideoReady(c)" (error)="videoFailed.set(true)"></video>
+          } @else {
+            <img [src]="api.imageUrl(c.id, 'full', c.video ? c.t : null)" alt="" />
+            @if (!c.video || c.t != null) {
+              @for (b of c.boxes ?? [c.box]; track $index) {
+                <div class="facebox" [style.left.%]="b[0] * 100" [style.top.%]="b[1] * 100"
+                     [style.width.%]="b[2] * 100" [style.height.%]="b[3] * 100"></div>
+              }
+            }
+            @if (c.video) {
+              <div class="vid-fail" [attr.dir]="lang() === 'ar' ? 'rtl' : 'ltr'">
+                <span>{{ t('This video format can’t be played here.') }}</span>
+                <button class="btn primary" (click)="playOutside(c)"><app-icon name="play" [size]="16" /> {{ t('Open in my video player') }}</button>
+              </div>
+            }
+          }
         }
       </div>
       <button class="nav next" (click)="step(1); $event.stopPropagation()" [attr.aria-label]="t('Next')"><app-icon name="right" [size]="26" /></button>
     </div>
+    @if (cur.video && moments(cur).length) {
+      <div class="moments" (click)="$event.stopPropagation()">
+        <span>{{ t('Appears at:') }}</span>
+        @for (m of moments(cur).slice(0, 40); track m[0]) {
+          <button (click)="seek(m[0])" [disabled]="videoFailed()"><bdi>{{ clock(m[0]) }}{{ m[1] > m[0] ? '–' + clock(m[1]) : '' }}</bdi></button>
+        }
+      </div>
+    }
     <div class="viewer-hint">{{ page() === 'search' ? t('← → browse · F favorite · Del delete · R remove · Esc close') : t('← → browse · F favorite · Del delete · Esc close') }}</div>
   </div>
 }
@@ -668,7 +794,7 @@
           @for (c of lib().categories; track c.id) {
             <button class="cat-row" (click)="addToCategory(c)" [disabled]="inCat(c, pick.ids)">
               <span class="cat-row-cover">
-                @if (catCover(c)[0]; as p) { <img [src]="api.imageUrl(p.id)" alt="" [style.object-position]="facePos(p)" /> }
+                @if (catCover(c)[0]; as p) { <img [src]="thumbUrl(p)" alt="" [style.object-position]="facePos(p)" /> }
                 @else { <app-icon name="album" [size]="20" /> }
               </span>
               <span class="mt"><b>{{ c.name }}</b><small>{{ photosLabel(c.keys.length) }}</small></span>
@@ -694,17 +820,65 @@
   <div class="modal-back" (click)="nameDialog.set(null)">
     <form class="modal sheet" role="dialog" aria-modal="true" (click)="$event.stopPropagation()" (submit)="$event.preventDefault(); submitName()">
       <div class="sheet-head">
-        <h3>{{ d.mode === 'create' ? t('New category') : t('Rename category') }}</h3>
+        <h3>{{ nameTitle(d) }}</h3>
         <button class="icon-btn" type="button" (click)="nameDialog.set(null)" [attr.aria-label]="t('Close')"><app-icon name="x" /></button>
       </div>
       <input class="text-input" [value]="d.value" (input)="nameDialog.set({ mode: d.mode, id: d.id, value: $any($event.target).value })"
-             maxlength="60" [placeholder]="t('e.g. Family, Holidays, Work')" [attr.aria-label]="t('Name')" autofocus />
+             maxlength="60" [placeholder]="t(d.mode === 'create' || d.mode === 'rename' ? 'e.g. Family, Holidays, Work' : 'e.g. Mum, Ahmed')"
+             [attr.aria-label]="t('Name')" autofocus />
+      @if ((d.mode === 'person' || d.mode === 'found') && saved().length) {
+        <p class="hint">{{ t('Already saved? Choose the name to add these photos to that person:') }}</p>
+        <div class="name-chips">
+          @for (p of saved(); track p.id) {
+            <button class="chip" type="button" [class.on]="p.name === d.value" (click)="nameDialog.set({ mode: d.mode, id: d.id, value: p.name })">
+              <img [src]="api.personFaceUrl(p.samples[0])" alt="" /> {{ p.name }}
+            </button>
+          }
+        </div>
+      }
       <div class="modal-actions">
         <button class="btn" type="button" (click)="nameDialog.set(null)">{{ t('Cancel') }}</button>
         <button class="btn primary" type="submit" [disabled]="!d.value.trim()">{{ d.mode === 'create' ? t('Create') : t('Save') }}</button>
       </div>
     </form>
   </div>
+}
+
+<!-- ============================================================ CHOOSE / DELETE A SAVED PERSON -->
+@if (personPicker()) {
+  <div class="modal-back" (click)="personPicker.set(null)">
+    <div class="modal sheet" role="dialog" aria-modal="true" [attr.aria-label]="t('Saved people')" (click)="$event.stopPropagation()">
+      <div class="sheet-head">
+        <h3>{{ t('Saved people') }}</h3>
+        <button class="icon-btn" (click)="personPicker.set(null)" [attr.aria-label]="t('Close')"><app-icon name="x" /></button>
+      </div>
+      <div class="recent-grid">
+        @for (p of saved(); track p.id) {
+          <button class="recent-pick" (click)="pickPerson(p)">
+            <span class="recent-img"><img [src]="api.personFaceUrl(p.samples[0])" alt="" /></span>
+            <span class="recent-name">{{ p.name }}</span>
+          </button>
+        }
+      </div>
+    </div>
+  </div>
+}
+@if (personDelete(); as p) {
+  <div class="modal-back" (click)="personDelete.set(null)">
+    <div class="modal" role="alertdialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="modal-ico"><app-icon name="user" [size]="22" /></div>
+      <h3>{{ t('Forget {name}?', { name: p.name }) }}</h3>
+      <p>{{ t('Only the name and the saved face are deleted. Your photos stay where they are.') }}</p>
+      <div class="modal-actions">
+        <button class="btn" (click)="personDelete.set(null)">{{ t('Cancel') }}</button>
+        <button class="btn danger solid" (click)="confirmPersonDelete()"><app-icon name="trash" [size]="16" /> {{ t('Forget') }}</button>
+      </div>
+    </div>
+  </div>
+}
+
+@if (slideshow(); as sl) {
+  <slide-show [app]="self" [photos]="sl.photos" [start]="sl.start" (closed)="slideshow.set(null)" />
 }
 
 <!-- ============================================================ DELETE CATEGORY -->
@@ -730,7 +904,7 @@
       <h3>{{ c.ids.length === 1 ? t('Delete this photo?') : t('Delete {n} photos?', { n: c.ids.length }) }}</h3>
       <div class="modal-thumbs">
         @for (it of confirmItems().slice(0, 5); track it.id) {
-          <img [src]="api.imageUrl(it.id)" alt="" [style.object-position]="facePos(it)" />
+          <img [src]="thumbUrl(it)" alt="" [style.object-position]="facePos(it)" />
         }
         @if (confirmItems().length > 5) { <span class="more">+{{ confirmItems().length - 5 }}</span> }
       </div>
