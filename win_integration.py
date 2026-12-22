@@ -74,7 +74,7 @@ def _register(p):
             "DisplayName": APP_NAME,
             "DisplayIcon": p["icon"],
             "DisplayVersion": _version(os.path.dirname(p["script"])),
-            "Publisher": APP_NAME,
+            "Publisher": "AT-ABDO",
             "InstallLocation": p["root"],
             "UninstallString": f'"{p["pythonw"]}" -E -s "{p["script"]}" --uninstall',
         }

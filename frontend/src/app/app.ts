@@ -74,7 +74,6 @@ export class App implements OnInit, OnDestroy {
   // ---------------------------------------------------------------- server state
   readonly lib = signal<Library>({ items: {}, favorites: [], categories: [] });
   readonly appVersion = signal('');
-  readonly dataDir = signal('');
   readonly refs = signal<Ref[]>([]);
   readonly folder = signal('');
   readonly folderInput = signal('');
@@ -203,7 +202,6 @@ export class App implements OnInit, OnDestroy {
       this.trashName.set(s.trashName);
       this.dialogsOk.set(s.dialogs);
       this.appVersion.set(s.appVersion);
-      this.dataDir.set(s.dataDir);
       this.status.set(s);
       await this.loadLibrary();
       if (s.phase !== 'idle') await this.fetchResults();

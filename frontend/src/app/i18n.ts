@@ -170,7 +170,7 @@ const FR: Record<string, string> = {
   "No account and no internet connection needed.": "Pas de compte, pas besoin d’Internet.",
   "Delete moves photos to the {trash}, so you can restore them.": "Supprimer met les photos à la {trash} : vous pouvez les restaurer.",
   "Favorites and categories only remember where your photos are: the files are never moved.": "Favoris et catégories retiennent seulement l’emplacement des photos : les fichiers ne sont jamais déplacés.",
-  "App data:": "Données de l’application :",
+  "Developed by": "Développé par",
   "Features": "Fonctionnalités",
   "Face search in thousands of photos (fast, uses all processor cores)": "Recherche de visage dans des milliers de photos (rapide, utilise tous les cœurs du processeur)",
   "Add a face from a file, the camera or recent faces": "Ajout d’un visage depuis un fichier, la caméra ou les visages récents",

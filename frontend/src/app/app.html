@@ -404,6 +404,7 @@
         <img class="hero-logo" src="icon.svg" alt="" width="104" height="104" />
         <h2>Face Search</h2>
         <p class="about-ver">{{ t('Version {v}', { v: appVersion() || '1.0.0' }) }}</p>
+        <p class="about-dev">{{ t('Developed by') }} <strong>AT-ABDO</strong></p>
         <p class="about-tag">{{ t('Find every photo of someone in your folders, in seconds — without sending anything to the internet.') }}</p>
         <div class="about-pills">
           <span><app-icon name="shield" [size]="14" /> {{ t('100% private') }}</span>
@@ -431,7 +432,6 @@
             <li>{{ t('Delete moves photos to the {trash}, so you can restore them.', { trash: trash() }) }}</li>
             <li>{{ t('Favorites and categories only remember where your photos are: the files are never moved.') }}</li>
           </ul>
-          @if (dataDir()) { <p class="about-small">{{ t('App data:') }} <code>{{ dataDir() }}</code></p> }
         </section>
 
         <section class="about-card">

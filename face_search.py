@@ -636,7 +636,7 @@ def make_handler(app, token, port):
                 return self._json({"refs": app.refs_public(), "folder": app.folder, "recursive": app.recursive,
                                    "trashName": E.TRASH_NAME, "dialogs": app.dialogs_available,
                                    "platform": sys.platform, "appVersion": app_version(),
-                                   "dataDir": app_data_dir(), **app.status()})
+                                   **app.status()})
             if route == ("POST", "ping"):
                 return self._json({"ok": True})
 

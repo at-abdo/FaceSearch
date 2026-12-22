@@ -91,7 +91,6 @@ export interface AppState extends Status {
   dialogs: boolean;
   platform: string;
   appVersion: string;
-  dataDir: string;
 }
 
 export interface RefsResult {
