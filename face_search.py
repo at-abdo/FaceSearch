@@ -18,6 +18,8 @@ import queue
 import shutil
 import secrets
 import argparse
+import hashlib
+import re
 import threading
 import subprocess
 import webbrowser
@@ -41,10 +43,246 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=ut
         ".ico": "image/x-icon", ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain"}
 
 
+PREFERRED_PORT = 47821
+
+
+class Server(ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR would let two programs share one port: never use it there.
+    allow_reuse_address = not E.IS_WIN
+    daemon_threads = True
+
+
 class ApiError(Exception):
     def __init__(self, status, message):
         super().__init__(message)
         self.status = status
+
+
+# =================================================================== recent faces
+class RecentFaces:
+    """Faces used before, kept on this computer (app data folder) so they can be picked again."""
+    MAX = 24
+    SAME = 0.97                       # cosine above this = the same photo again, not a new entry
+    ID = re.compile(r"^[0-9a-f]{12}$")
+
+    def __init__(self, folder):
+        self.dir = folder
+        self.lock = threading.Lock()
+        self.items = None             # [{id, name, time}] newest first
+
+    def _file(self, rid, ext):
+        if not self.ID.match(rid or ""):
+            raise ApiError(404, "Unknown face.")
+        return os.path.join(self.dir, rid + ext)
+
+    def _load(self):
+        if self.items is None:
+            try:
+                with open(os.path.join(self.dir, "index.json"), encoding="utf-8") as f:
+                    self.items = [x for x in json.load(f)
+                                  if self.ID.match(str(x.get("id"))) and os.path.isfile(self._file(x["id"], ".npy"))]
+            except (OSError, ValueError, AttributeError):
+                self.items = []
+        return self.items
+
+    def _save(self):
+        os.makedirs(self.dir, exist_ok=True)
+        tmp = os.path.join(self.dir, "index.json.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.items, f)
+        os.replace(tmp, os.path.join(self.dir, "index.json"))
+
+    def remember(self, name, feat, face_jpg):
+        """Store a face (or refresh it if this exact face is already stored). Returns its id."""
+        with self.lock:
+            items = self._load()
+            for it in items:
+                try:
+                    old = np.load(self._file(it["id"], ".npy"))
+                except (OSError, ValueError):
+                    continue
+                if float(old @ feat) >= self.SAME:
+                    items.remove(it)
+                    it.update(name=name, time=time.time())
+                    items.insert(0, it)
+                    self._save()
+                    return it["id"]
+            rid = secrets.token_hex(6)
+            os.makedirs(self.dir, exist_ok=True)
+            np.save(self._file(rid, ".npy"), feat.astype(np.float32))
+            with open(self._file(rid, ".jpg"), "wb") as f:
+                f.write(face_jpg)
+            items.insert(0, {"id": rid, "name": name, "time": time.time()})
+            for old in items[self.MAX:]:
+                self._delete_files(old["id"])
+            del items[self.MAX:]
+            self._save()
+            return rid
+
+    def _delete_files(self, rid):
+        for ext in (".npy", ".jpg"):
+            try:
+                os.remove(self._file(rid, ext))
+            except OSError:
+                pass
+
+    def list(self):
+        with self.lock:
+            return [dict(x) for x in self._load()]
+
+    def face(self, rid):
+        with open(self._file(rid, ".jpg"), "rb") as f:
+            return f.read()
+
+    def get(self, rid):
+        with self.lock:
+            it = next((x for x in self._load() if x["id"] == rid), None)
+            if not it:
+                raise ApiError(404, "This face is no longer in the recent list.")
+            feat = np.load(self._file(rid, ".npy"))
+            it["time"] = time.time()
+            self.items.remove(it)
+            self.items.insert(0, it)
+            self._save()
+        return it["name"], feat, self.face(rid)
+
+    def forget(self, rid=None):
+        """Forget one face, or all of them (rid=None)."""
+        with self.lock:
+            items = self._load()
+            for it in [x for x in items if rid is None or x["id"] == rid]:
+                self._delete_files(it["id"])
+                items.remove(it)
+            self._save()
+
+
+# =================================================================== favorites & categories
+def lib_key(path):
+    """Stable id of a photo file (same file = same key, across runs)."""
+    return hashlib.sha1(os.path.normcase(os.path.abspath(path)).encode("utf-8")).hexdigest()[:16]
+
+
+class Library:
+    """Favorite photos and categories (albums), saved in the app data folder. Photos stay where they are:
+    only their paths are remembered."""
+    CAT_ID = re.compile(r"^[0-9a-f]{8}$")
+
+    def __init__(self, file):
+        self.file = file
+        self.lock = threading.RLock()
+        self.data = None
+
+    def _load(self):
+        if self.data is None:
+            try:
+                with open(self.file, encoding="utf-8") as f:
+                    d = json.load(f)
+                self.data = {"items": dict(d.get("items") or {}), "favorites": list(d.get("favorites") or []),
+                             "categories": list(d.get("categories") or [])}
+            except (OSError, ValueError, AttributeError, TypeError):
+                self.data = {"items": {}, "favorites": [], "categories": []}
+        return self.data
+
+    def _save(self):
+        d = self.data
+        used = set(d["favorites"]) | {k for c in d["categories"] for k in c["keys"]}
+        d["items"] = {k: v for k, v in d["items"].items() if k in used}       # forget unused photos
+        os.makedirs(os.path.dirname(self.file), exist_ok=True)
+        tmp = self.file + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+        os.replace(tmp, self.file)
+
+    def _remember(self, entries):
+        """entries: [(path, box)] -> keys"""
+        d, keys = self._load(), []
+        for path, box in entries:
+            k = lib_key(path)
+            it = d["items"].setdefault(k, {"path": os.path.abspath(path), "added": time.time()})
+            if box:
+                it["box"] = box
+            keys.append(k)
+        return keys
+
+    def _cat(self, cid):
+        c = next((c for c in self._load()["categories"] if c["id"] == cid), None) if self.CAT_ID.match(cid or "") else None
+        if not c:
+            raise ApiError(404, "This category no longer exists.")
+        return c
+
+    def snapshot(self):
+        with self.lock:
+            return json.loads(json.dumps(self._load()))
+
+    def favorite(self, entries, keys, on):
+        with self.lock:
+            d = self._load()
+            if on:
+                keys = [k for k in dict.fromkeys(list(keys) + self._remember(entries))
+                        if k in d["items"] and k not in d["favorites"]]
+                d["favorites"] = keys + d["favorites"]                       # newest first
+            else:
+                gone = set(keys) | {lib_key(p) for p, _ in entries}
+                d["favorites"] = [k for k in d["favorites"] if k not in gone]
+            self._save()
+
+    def create_category(self, name):
+        name = (name or "").strip()[:60]
+        if not name:
+            raise ApiError(400, "Give the category a name.")
+        with self.lock:
+            d = self._load()
+            if any(c["name"].lower() == name.lower() for c in d["categories"]):
+                raise ApiError(400, "A category with this name already exists.")
+            cid = secrets.token_hex(4)
+            d["categories"].append({"id": cid, "name": name, "created": time.time(), "keys": []})
+            self._save()
+            return cid
+
+    def rename_category(self, cid, name):
+        name = (name or "").strip()[:60]
+        if not name:
+            raise ApiError(400, "Give the category a name.")
+        with self.lock:
+            c = self._cat(cid)
+            if any(o["name"].lower() == name.lower() and o is not c for o in self.data["categories"]):
+                raise ApiError(400, "A category with this name already exists.")
+            c["name"] = name
+            self._save()
+
+    def delete_category(self, cid):
+        with self.lock:
+            c = self._cat(cid)
+            self.data["categories"].remove(c)
+            self._save()
+
+    def add_to_category(self, cid, entries, keys):
+        with self.lock:
+            c = self._cat(cid)
+            new = [k for k in list(keys) + self._remember(entries) if k in self.data["items"] and k not in c["keys"]]
+            new = list(dict.fromkeys(new))
+            c["keys"] = new + c["keys"]
+            self._save()
+            return len(new)
+
+    def remove_from_category(self, cid, keys):
+        with self.lock:
+            c = self._cat(cid)
+            gone = set(keys)
+            c["keys"] = [k for k in c["keys"] if k not in gone]
+            self._save()
+
+    def forget_paths(self, paths):
+        """Photos moved to the Recycle Bin: take them out of favorites and categories."""
+        gone = {lib_key(p) for p in paths}
+        with self.lock:
+            d = self._load()
+            if not gone & set(d["items"]):
+                return
+            d["favorites"] = [k for k in d["favorites"] if k not in gone]
+            for c in d["categories"]:
+                c["keys"] = [k for k in c["keys"] if k not in gone]
+            self._save()
 
 
 # =================================================================== app state
@@ -53,7 +291,9 @@ class FaceSearchApp:
         self.lock = threading.RLock()
         self.engine = E.FaceEngine()          # for reference photos (scan uses per-thread engines)
         self.engine_lock = threading.Lock()
-        self.refs = []                        # [{id, name, feat, face_jpg}]
+        self.refs = []                        # [{id, name, feat, face_jpg, rid}]
+        self.recent = RecentFaces(os.path.join(app_data_dir(), "recent"))
+        self.library = Library(os.path.join(app_data_dir(), "library.json"))
         self.folder = ""
         self.recursive = True
         self.items = {}                       # id -> result item (sent to UI)
@@ -84,10 +324,29 @@ class FaceSearchApp:
         i = int(np.argmax(areas))                      # biggest face in the photo
         buf = io.BytesIO()
         E.face_crop(im, boxes[i], 200).save(buf, "JPEG", quality=88)
-        ref = {"id": secrets.token_hex(4), "name": name, "feat": embs[i], "face_jpg": buf.getvalue()}
+        ref = {"id": secrets.token_hex(4), "name": name, "feat": embs[i], "face_jpg": buf.getvalue(), "rid": None}
+        try:
+            ref["rid"] = self.recent.remember(name, ref["feat"], ref["face_jpg"])
+        except Exception:
+            pass                                       # "recent" is a convenience; never block adding a face
         with self.lock:
+            if ref["rid"] and any(r["rid"] == ref["rid"] for r in self.refs):
+                return next(r for r in self.refs if r["rid"] == ref["rid"])   # same photo twice
             self.refs.append(ref)
         return ref
+
+    def use_recent(self, rid):
+        with self.lock:
+            if any(r["rid"] == rid for r in self.refs):
+                return
+        name, feat, face_jpg = self.recent.get(rid)
+        with self.lock:
+            self.refs.append({"id": secrets.token_hex(4), "name": name, "feat": feat, "face_jpg": face_jpg, "rid": rid})
+
+    def recent_public(self):
+        with self.lock:
+            used = {r["rid"] for r in self.refs}
+        return [dict(x, used=x["id"] in used) for x in self.recent.list()]
 
     def refs_public(self):
         with self.lock:
@@ -132,7 +391,7 @@ class FaceSearchApp:
         with self.lock:
             pid = self._id_for(path)
             rel = os.path.relpath(path, folder)
-            self.items[pid] = {"id": pid, "name": os.path.basename(path),
+            self.items[pid] = {"id": pid, "key": lib_key(path), "name": os.path.basename(path),
                                "folder": os.path.dirname(rel).replace("\\", "/"),
                                "score": round(score, 4), "faces": int(len(embs)),
                                "box": [round(float(v), 4) for v in boxes[i]]}
@@ -233,12 +492,37 @@ class FaceSearchApp:
         pairs = self.paths_for(ids)
         gone = E.delete_files([p for _, p in pairs])
         deleted = [i for i, p in pairs if p in gone]
+        try:
+            self.library.forget_paths(gone)
+        except Exception:
+            pass
         with self.lock:
             for i in deleted:
                 self.items.pop(i, None)
                 self.thumbs.pop((i, "thumb"), None)
             self.version += 1
         return {"deleted": deleted, "failed": [i for i, p in pairs if p not in gone]}
+
+    # ---------------------------------------------------------- favorites & categories
+    def lib_entries(self, ids):
+        """Result ids -> [(path, face box)] for the library."""
+        with self.lock:
+            return [(self.paths[i], self.items.get(i, {}).get("box")) for i in ids if i in self.paths]
+
+    def library_public(self):
+        d = self.library.snapshot()
+        items = {}
+        with self.lock:
+            for k, it in d["items"].items():
+                path = it["path"]
+                pid = self._id_for(path)
+                self.known_dirs.add(os.path.dirname(path))
+                items[k] = {"key": k, "id": pid, "name": os.path.basename(path), "folder": os.path.dirname(path),
+                            "box": it.get("box") or [0.25, 0.25, 0.5, 0.5], "added": it.get("added", 0),
+                            "exists": os.path.isfile(path)}
+        cats = [{"id": c["id"], "name": c["name"], "created": c.get("created", 0), "keys": c["keys"]}
+                for c in d["categories"]]
+        return {"items": items, "favorites": d["favorites"], "categories": cats}
 
     def copy(self, ids, target):
         paths = [p for _, p in self.paths_for(ids)]
@@ -351,7 +635,8 @@ def make_handler(app, token, port):
             if route == ("GET", "state"):
                 return self._json({"refs": app.refs_public(), "folder": app.folder, "recursive": app.recursive,
                                    "trashName": E.TRASH_NAME, "dialogs": app.dialogs_available,
-                                   "platform": sys.platform, **app.status()})
+                                   "platform": sys.platform, "appVersion": app_version(),
+                                   **app.status()})
             if route == ("POST", "ping"):
                 return self._json({"ok": True})
 
@@ -375,6 +660,56 @@ def make_handler(app, token, port):
                     with app.lock:
                         app.refs = [r for r in app.refs if r["id"] != parts[1]]
                     return self._json({"refs": app.refs_public()})
+
+            # --- recent faces (used before, stored on this computer)
+            if parts[0] == "recent":
+                if method == "GET" and len(parts) == 1:
+                    return self._json({"recent": app.recent_public()})
+                if method == "GET" and len(parts) == 3 and parts[2] == "face":
+                    try:
+                        data = app.recent.face(parts[1])
+                    except OSError:
+                        raise ApiError(404, "Unknown face.")
+                    return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=86400"})
+                if method == "POST" and len(parts) == 3 and parts[2] == "use":
+                    app.use_recent(parts[1])
+                    return self._json({"refs": app.refs_public(), "recent": app.recent_public()})
+                if method == "POST" and len(parts) == 3 and parts[2] == "delete":
+                    app.recent.forget(parts[1])
+                    return self._json({"recent": app.recent_public()})
+                if method == "POST" and parts[1:] == ["clear"]:
+                    app.recent.forget()
+                    return self._json({"recent": app.recent_public()})
+
+            # --- favorites & categories
+            if parts[0] == "library":
+                if method == "GET" and len(parts) == 1:
+                    return self._json(app.library_public())
+                b = self._json_body() if method == "POST" else {}
+                entries = app.lib_entries([int(i) for i in b.get("ids", [])])
+                keys = [str(k) for k in b.get("keys", [])]
+                out = {}
+                if method == "POST" and parts[1:] == ["favorite"]:
+                    app.library.favorite(entries, keys, bool(b.get("on", True)))
+                elif method == "POST" and parts[1:] == ["categories"]:
+                    out["id"] = app.library.create_category(b.get("name"))
+                    if entries or keys:
+                        out["added"] = app.library.add_to_category(out["id"], entries, keys)
+                elif method == "POST" and len(parts) == 4 and parts[1] == "categories":
+                    cid, action = parts[2], parts[3]
+                    if action == "rename":
+                        app.library.rename_category(cid, b.get("name"))
+                    elif action == "delete":
+                        app.library.delete_category(cid)
+                    elif action == "add":
+                        out["added"] = app.library.add_to_category(cid, entries, keys)
+                    elif action == "remove":
+                        app.library.remove_from_category(cid, keys)
+                    else:
+                        raise ApiError(404, "Unknown request.")
+                else:
+                    raise ApiError(404, "Unknown request.")
+                return self._json({**app.library_public(), **out})
 
             # --- folder
             if route == ("POST", "folder"):
@@ -434,6 +769,14 @@ def make_handler(app, token, port):
 
 
 # =================================================================== window
+def app_version():
+    try:
+        with open(os.path.join(E.APP_DIR, "VERSION"), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return "1.0.0"
+
+
 def app_data_dir():
     if E.IS_WIN:
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
@@ -514,7 +857,7 @@ def run_dialog(root, kind, kw):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-window", action="store_true", help="don't open a window, just print the URL")
-    ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--port", type=int, default=None)
     ap.add_argument("--token", default=None)
     ap.add_argument("--uninstall", action="store_true", help="remove shortcuts and the Settings > Apps entry")
     args = ap.parse_args()
@@ -529,7 +872,16 @@ def main():
 
     app = FaceSearchApp()
     token = args.token or secrets.token_urlsafe(24)
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), None)
+    # A fixed port keeps the same web address, so the window remembers settings such as the
+    # camera permission. If it's taken (e.g. a second copy is open), any free port is used.
+    server = None
+    for port_try in ([args.port] if args.port is not None else [PREFERRED_PORT, 0]):
+        try:
+            server = Server(("127.0.0.1", port_try), None)
+            break
+        except OSError:
+            if port_try == (args.port if args.port is not None else 0):
+                raise
     port = server.server_address[1]
     server.RequestHandlerClass = make_handler(app, token, port)
     server.daemon_threads = True

@@ -48,6 +48,8 @@ rem "Face Search.exe" launcher (C# compiler that comes with Windows)
 if not exist build mkdir build
 > build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyTitle("Face Search")]
 >>build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyProduct("Face Search")]
+>>build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyCompany("AT-ABDO")]
+>>build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyCopyright("AT-ABDO")]
 >>build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyDescription("Face Search")]
 >>build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyVersion("%VERSION%.0")]
 >>build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyFileVersion("%VERSION%.0")]
