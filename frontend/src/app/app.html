@@ -41,6 +41,9 @@
         <div class="step-head">
           <span class="num">@if (facesReady()) { <app-icon name="check" [size]="13" [stroke]="3" /> } @else { 1 }</span>
           <h2>{{ t('Who are you looking for?') }}</h2>
+          @if (manyFaces()) {
+            <button class="link small head-action" (click)="clearFaces()" [disabled]="addingRef()" [title]="t('Remove all faces')">{{ t('Clear all') }}</button>
+          }
         </div>
         @for (g of groups(); track g.id; let i = $index) {
           <div class="who" [class.multi]="groups().length > 1" [class.without]="g.mode === 'without'">
