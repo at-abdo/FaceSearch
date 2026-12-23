@@ -115,6 +115,8 @@ export const AR: Record<string, string> = {
   'Added': 'مضاف',
   'Forget this face': 'انسَ هذا الوجه',
   'Clear all': 'مسح الكل',
+  'Remove all faces': 'إزالة كل الوجوه',
+  'All faces cleared': 'أُزيلت كل الوجوه',
   'Done': 'تم',
   'Saved only on this computer.': 'محفوظة على هذا الحاسوب فقط.',
   'No recent faces yet': 'لا توجد وجوه أخيرة بعد',

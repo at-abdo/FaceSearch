@@ -198,6 +198,8 @@ export class Api {
 
   addGroup(mode: Group['mode']) { return this.req<{ groups: Group[] }>('POST', 'groups', { mode }); }
   deleteGroup(id: string) { return this.req<{ groups: Group[] }>('POST', `groups/${id}/delete`); }
+  clearGroups() { return this.req<{ groups: Group[] }>('POST', 'groups/clear'); }
+  restoreGroups() { return this.req<{ groups: Group[] }>('POST', 'groups/restore'); }
   setGroupMode(id: string, mode: Group['mode']) { return this.req<{ groups: Group[] }>('POST', `groups/${id}/mode`, { mode }); }
   setGroupPerson(id: string, person: string) { return this.req<{ groups: Group[] }>('POST', `groups/${id}/person`, { person }); }
 

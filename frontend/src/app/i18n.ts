@@ -125,6 +125,8 @@ const FR: Record<string, string> = {
   'Added': 'Ajouté',
   'Forget this face': 'Oublier ce visage',
   'Clear all': 'Tout effacer',
+  'Remove all faces': 'Retirer tous les visages',
+  'All faces cleared': 'Tous les visages ont été retirés',
   'Done': 'Terminé',
   'Saved only on this computer.': 'Enregistrés uniquement sur cet ordinateur.',
   'No recent faces yet': 'Aucun visage récent',

@@ -201,6 +201,7 @@ export class App implements OnInit, OnDestroy {
     const s = this.status();
     return s.todo ? Math.min(100, ((s.processed ?? 0) / s.todo) * 100) : s.phase === 'scanning' ? 100 : 0;
   });
+  readonly manyFaces = computed(() => this.groups().length > 1 || this.groups().some((g) => g.refs.length > 1));
   readonly facesReady = computed(() => this.groups().length > 0 && this.groups().every((g) => g.refs.length > 0));
   readonly searchBlocker = computed(() =>
     !this.facesReady()
@@ -510,6 +511,22 @@ export class App implements OnInit, OnDestroy {
   async removeGroup(g: Group) {
     try {
       this.groups.set((await this.api.deleteGroup(g.id)).groups);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+  async clearFaces() {
+    this.addMenu.set(null);
+    try {
+      this.groups.set((await this.api.clearGroups()).groups);
+      this.toast('info', this.t('All faces cleared'), { label: this.t('Undo'), run: () => this.restoreFaces() }, 8000);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+  private async restoreFaces() {
+    try {
+      this.groups.set((await this.api.restoreGroups()).groups);
     } catch (e) {
       this.fail(e);
     }

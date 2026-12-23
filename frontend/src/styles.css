@@ -141,6 +141,7 @@ p { margin: 0; }
 }
 .step-head { display: flex; align-items: center; gap: 10px; }
 .step-head h2 { font-size: 14px; font-weight: 650; }
+.head-action { margin-inline-start: auto; white-space: nowrap; }
 .num {
   width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; flex: none;
   font-size: 12px; font-weight: 700; color: var(--text-2); background: var(--surface-3);

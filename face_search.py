@@ -457,6 +457,7 @@ class FaceSearchApp:
         self.lock = threading.RLock()
         self.engine = E.FaceEngine()          # for reference photos (scan uses per-thread engines)
         self.engine_lock = threading.Lock()
+        self.cleared = None                       # what "Clear all" removed, for Undo
         self.groups = [self._new_group("with")]   # people to find: [{id, mode: with|without, person, refs}]
         self.people = People(os.path.join(app_data_dir(), "people"))
         self.recent = RecentFaces(os.path.join(app_data_dir(), "recent"))
@@ -533,6 +534,17 @@ class FaceSearchApp:
             if len(self.groups) >= MAX_PEOPLE:
                 raise ApiError(400, "You can combine up to 4 people.")
             self.groups.append(self._new_group("without" if mode == "without" else "with"))
+
+    def clear_groups(self):
+        with self.lock:
+            self.cleared = self.groups
+            self.groups = [self._new_group("with")]
+
+    def restore_groups(self):
+        with self.lock:
+            if self.cleared and not any(g["refs"] for g in self.groups):   # never over faces added since
+                self.groups = self.cleared
+            self.cleared = None
 
     def edit_group(self, gid, action, b):
         with self.lock:
@@ -1243,6 +1255,10 @@ def make_handler(app, token, port):
                 b = self._json_body()
                 if len(parts) == 1:
                     app.add_group(b.get("mode"))
+                elif parts[1:] == ["clear"]:
+                    app.clear_groups()
+                elif parts[1:] == ["restore"]:
+                    app.restore_groups()
                 elif len(parts) == 3:
                     app.edit_group(parts[1], parts[2], b)
                 else:
