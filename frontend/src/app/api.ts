@@ -128,9 +128,18 @@ export interface Job {
   version: number;
 }
 
+/** New versions. auto: null until the user has answered the question. */
+export interface Update {
+  auto: boolean | null;
+  available: string | null;
+  url: string | null;
+  checked: number;
+}
+
 /** The search job, plus the two other ones. Only one runs at a time (busy). */
 export interface Status extends Job {
   busy: 'search' | 'people' | 'dups' | null;
+  update: Update;
   people: Job;
   dups: Job;
 }
@@ -241,6 +250,8 @@ export class Api {
   pickFolder() { return this.req<{ folders: string[] }>('POST', 'folders/pick'); }
   addFolder(folder: string) { return this.req<{ folders: string[] }>('POST', 'folders', { folder }); }
   removeFolder(folder: string) { return this.req<{ folders: string[] }>('POST', 'folders/remove', { folder }); }
+  setAutoUpdate(auto: boolean) { return this.req<Update>('POST', 'updates', { auto }); }
+  checkUpdate() { return this.req<Update>('POST', 'updates/check'); }
   setOptions(o: { recursive?: boolean; videos?: boolean }) { return this.req<unknown>('POST', 'options', o); }
 
   search() { return this.req<Status>('POST', 'search', {}); }

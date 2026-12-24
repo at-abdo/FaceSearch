@@ -1,6 +1,6 @@
 import { Component, computed, effect, ElementRef, inject, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { Api, Category, Found, Group, Item, Library, Person, Photo, RecentFace, Sel, Status } from './api';
+import { Api, Category, Found, Group, Item, Library, Person, Photo, RecentFace, Sel, Status, Update } from './api';
 import { DupsPage } from './dups-page';
 import { PeoplePage } from './people-page';
 import { Slideshow } from './slideshow';
@@ -98,7 +98,7 @@ export class App implements OnInit, OnDestroy {
   readonly recursive = signal(true);
   readonly trashName = signal('Recycle Bin');
   readonly dialogsOk = signal(true);
-  readonly status = signal<Status>({ phase: 'idle', version: 0, busy: null, people: { phase: 'idle', version: 0 }, dups: { phase: 'idle', version: 0 } });
+  readonly status = signal<Status>({ phase: 'idle', version: 0, busy: null, update: { auto: false, available: null, url: null, checked: 0 }, people: { phase: 'idle', version: 0 }, dups: { phase: 'idle', version: 0 } });
   readonly items = signal<Item[]>([]);
   /** photos shown by the People / Duplicates pages, for the viewer */
   readonly pageList = signal<Photo[]>([]);
@@ -202,6 +202,15 @@ export class App implements OnInit, OnDestroy {
     return s.todo ? Math.min(100, ((s.processed ?? 0) / s.todo) * 100) : s.phase === 'scanning' ? 100 : 0;
   });
   readonly manyFaces = computed(() => this.groups().length > 1 || this.groups().some((g) => g.refs.length > 1));
+  readonly checkingUpdate = signal(false);
+  readonly updateMsg = signal('');
+  readonly updateLater = signal(load('updateLater', ''));
+  /** the small notice in the corner: the one-time question, or a new version */
+  readonly updateCard = computed(() => {
+    const u = this.status().update;
+    if (u.available && u.available !== this.updateLater() && this.page() !== 'about') return 'new';
+    return u.auto === null && !this.scanning() ? 'ask' : null;
+  });
   readonly facesReady = computed(() => this.groups().length > 0 && this.groups().every((g) => g.refs.length > 0));
   readonly searchBlocker = computed(() =>
     !this.facesReady()
@@ -997,6 +1006,35 @@ export class App implements OnInit, OnDestroy {
     if (o.recursive !== undefined) this.recursive.set(o.recursive);
     if (o.videos !== undefined) this.videos.set(o.videos);
     this.api.setOptions(o).catch((e) => this.fail(e));
+  }
+
+  // ---------------------------------------------------------------- new versions
+  private setUpdate(update: Update) {
+    this.status.update((s) => ({ ...s, update }));
+  }
+  async setAutoUpdate(on: boolean) {
+    try {
+      this.setUpdate(await this.api.setAutoUpdate(on));
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+  async checkUpdate() {
+    this.checkingUpdate.set(true);
+    this.updateMsg.set('');
+    try {
+      const u = await this.api.checkUpdate();
+      this.setUpdate(u);
+      if (!u.available) this.updateMsg.set('You have the latest version.');
+    } catch (e) {
+      this.fail(e);
+    } finally {
+      this.checkingUpdate.set(false);
+    }
+  }
+  laterUpdate(v: string) {
+    this.updateLater.set(v);
+    save('updateLater', v);
   }
 
   // ---------------------------------------------------------------- step 3: search

@@ -180,7 +180,7 @@
     </div>
 
     <footer class="side-foot">
-      <div class="privacy"><app-icon name="shield" [size]="16" /> {{ t('100% private — nothing leaves this computer.') }}</div>
+      <div class="privacy"><app-icon name="shield" [size]="16" /> {{ t('100% private — your photos never leave this computer.') }}</div>
       <div class="prefs">
         <div class="seg" role="group" [attr.aria-label]="t('Language')">
           <button [class.on]="lang() === 'en'" (click)="lang.set('en')">EN</button>
@@ -492,7 +492,7 @@
         <h2>Face Search</h2>
         <p class="about-ver">{{ t('Version {v}', { v: appVersion() || '1.0.0' }) }}</p>
         <p class="about-dev">{{ t('Developed by') }} <strong>AT-ABDO</strong></p>
-        <p class="about-tag">{{ t('Find every photo of someone in your folders, in seconds — without sending anything to the internet.') }}</p>
+        <p class="about-tag">{{ t('Find every photo of someone in your folders, in seconds — without sending your photos to the internet.') }}</p>
         <div class="about-pills">
           <span><app-icon name="shield" [size]="14" /> {{ t('100% private') }}</span>
           <span><app-icon name="globe" [size]="14" /> {{ t('Works offline') }}</span>
@@ -519,6 +519,25 @@
             <li>{{ t('Delete moves photos to the {trash}, so you can restore them.', { trash: trash() }) }}</li>
             <li>{{ t('Favorites and categories only remember where your photos are: the files are never moved.') }}</li>
           </ul>
+        </section>
+
+        <section class="about-card">
+          <h3><app-icon name="download" [size]="18" /> {{ t('Updates') }}</h3>
+          @if (status().update.available) {
+            <p><b>{{ t('Version {v} is available', { v: status().update.available! }) }}</b></p>
+            <a class="btn primary about-btn" [href]="status().update.url" target="_blank" rel="noopener noreferrer"><app-icon name="external" [size]="16" /> {{ t('See and download') }}</a>
+          } @else {
+            <button class="btn about-btn" (click)="checkUpdate()" [disabled]="checkingUpdate()">
+              @if (checkingUpdate()) { <span class="spinner"></span> } {{ t('Check now') }}
+            </button>
+            @if (updateMsg()) { <p role="status">{{ t(updateMsg()) }}</p> }
+          }
+          <label class="switch">
+            <input type="checkbox" [checked]="status().update.auto === true" (change)="setAutoUpdate($any($event.target).checked)" />
+            <span class="track"><span class="knob"></span></span>
+            {{ t('Check once a day') }}
+          </label>
+          <p class="about-small">{{ t('The app only asks GitHub for the latest version number. Like any website, GitHub sees your internet address. No photo, face or name is sent.') }}</p>
         </section>
 
         <section class="about-card">
@@ -553,6 +572,8 @@
         <section class="about-card wide">
           <h3><app-icon name="scan" [size]="18" /> {{ t('Technology') }}</h3>
           <p>{{ t('Face detection: YuNet · Face recognition: SFace (OpenCV Zoo models, MIT and Apache 2.0 licences) · Engine: Python + OpenCV · Interface: Angular.') }}</p>
+          <p>{{ t('Face Search is open source, under the MIT licence.') }}
+            <a class="link" href="https://github.com/at-abdo/FaceSearch" target="_blank" rel="noopener noreferrer">{{ t('See the code on GitHub') }}</a></p>
           <p class="about-small">{{ t('Tip: for best results, add 2–3 different, clear photos of the face (front view, good light).') }}</p>
         </section>
       </div>
@@ -938,6 +959,21 @@
 }
 
 <div class="toasts" aria-live="polite">
+  @if (updateCard(); as card) {
+    <div class="toast notice">
+      <app-icon name="sparkle" [size]="16" />
+      @if (card === 'new') {
+        <span class="toast-text"><b>{{ t('Version {v} is available', { v: status().update.available! }) }}</b></span>
+        <a class="btn sm primary" [href]="status().update.url" target="_blank" rel="noopener noreferrer">{{ t('See and download') }}</a>
+        <button class="link" (click)="laterUpdate(status().update.available!)">{{ t('Later') }}</button>
+      } @else {
+        <span class="toast-text"><b>{{ t('Tell you when a new version is out?') }}</b>
+          <small>{{ t('Once a day, the app asks GitHub for the latest version number. No photo, face or name is sent.') }}</small></span>
+        <button class="btn sm primary" (click)="setAutoUpdate(true)">{{ t('Yes') }}</button>
+        <button class="link" (click)="setAutoUpdate(false)">{{ t('No') }}</button>
+      }
+    </div>
+  }
   @for (tst of toasts(); track tst.id) {
     <div class="toast" [class]="'toast ' + tst.kind">
       <app-icon [name]="tst.kind === 'err' ? 'alert' : tst.kind === 'ok' ? 'check' : 'info'" [size]="16" />
