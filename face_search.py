@@ -32,6 +32,7 @@ import numpy as np
 
 import analysis as A
 import engine as E
+import updates
 
 MIN_SCORE = 0.20            # results below this are never sent (the UI slider starts at 0.25)
 IDLE_EXIT_SEC = 180         # no contact from the window for this long -> quit
@@ -463,7 +464,8 @@ class FaceSearchApp:
         self.recent = RecentFaces(os.path.join(app_data_dir(), "recent"))
         self.library = Library(os.path.join(app_data_dir(), "library.json"))
         self.settings_file = os.path.join(app_data_dir(), "settings.json")
-        self.folders, self.recursive, self.videos = self._load_settings()
+        self.folders, self.recursive, self.videos, upd = self._load_settings()
+        self.updates = updates.Updates(app_version(), upd, self._save_settings)
         self.items = {}                       # id -> result item (sent to UI)
         self.paths = {}                       # id -> absolute path
         self.path_ids = {}                    # path -> id
@@ -487,13 +489,15 @@ class FaceSearchApp:
             with open(self.settings_file, encoding="utf-8") as f:
                 d = json.load(f)
             folders = [x for x in d.get("folders", []) if isinstance(x, str) and os.path.isdir(x)]
-            return folders, bool(d.get("recursive", True)), bool(d.get("videos", True))
+            return folders, bool(d.get("recursive", True)), bool(d.get("videos", True)), d.get("updates")
         except (OSError, ValueError, AttributeError, TypeError):
-            return [], True, True
+            return [], True, True, None
 
     def _save_settings(self):
         try:
-            write_json(self.settings_file, {"folders": self.folders, "recursive": self.recursive, "videos": self.videos})
+            with self.lock:
+                write_json(self.settings_file, {"folders": self.folders, "recursive": self.recursive,
+                                                "videos": self.videos, "updates": self.updates.to_save()})
         except OSError:
             pass
 
@@ -817,7 +821,7 @@ class FaceSearchApp:
 
     def status(self):
         with self.lock:
-            return {**self.jobs["search"], "busy": self.busy,
+            return {**self.jobs["search"], "busy": self.busy, "update": self.updates.public(),
                     "people": dict(self.jobs["people"]), "dups": dict(self.jobs["dups"])}
 
     def results(self):
@@ -1378,6 +1382,17 @@ def make_handler(app, token, port):
                 app.set_options(self._json_body())
                 return self._json({"recursive": app.recursive, "videos": app.videos})
 
+            # --- new version available?
+            if route == ("POST", "updates"):
+                if parts[1:] == ["check"]:
+                    try:
+                        app.updates.check()
+                    except (OSError, ValueError, AttributeError):
+                        raise ApiError(502, "Couldn't check for a new version. Are you connected to the internet?")
+                else:
+                    app.updates.set_auto(self._json_body().get("auto") is True)
+                return self._json(app.updates.public())
+
             # --- search
             if route == ("POST", "search"):
                 if parts[1:] == ["stop"]:
@@ -1545,6 +1560,7 @@ def main():
         threading.Thread(target=win_integration.ensure_installed, args=(E.APP_DIR,), daemon=True).start()
 
     app = FaceSearchApp()
+    app.updates.start_if_due()
     token = args.token or secrets.token_urlsafe(24)
     # A fixed port keeps the same web address, so the window remembers settings such as the
     # camera permission. If it's taken (e.g. a second copy is open), any free port is used.

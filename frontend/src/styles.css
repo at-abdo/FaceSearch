@@ -430,6 +430,11 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
   background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); animation: rise .2s ease-out; font-size: 13px;
 }
 .toast-text { overflow-wrap: anywhere; }
+.toast-text small { display: block; margin-top: 2px; color: var(--text-2); font-size: 12px; }
+.toast.notice app-icon:first-child { color: var(--accent); }
+.toast.notice .btn, .toast.notice .link { flex: none; }
+.about-btn { align-self: flex-start; }
+a.btn, a.btn:hover { text-decoration: none; }
 .toast.ok app-icon:first-child { color: var(--ok); }
 .toast.err app-icon:first-child { color: var(--danger); }
 .toast.info app-icon:first-child { color: var(--accent); }

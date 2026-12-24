@@ -1,90 +1,65 @@
+<div align="center">
+
+<img src="icon.svg" width="110" alt="">
+
 # Face Search
 
-Find every photo of someone in a folder. Add one or more photos of their face, pick a folder, and the app shows every image that contains that face. Everything runs on the PC. No photo is uploaded.
+**Find every photo of someone in your folders. Your photos never leave your computer.**
 
-- **People**: save someone by name and search for them in one click, or let the app group everyone it finds in your photos.
-- **Several people**: photos where two people are together ("with"), or without someone ("without").
-- **Videos** too, with the moments where the person appears, and iPhone photos (`.heic`).
-- **Several folders at once**, results sorted or filtered by date.
-- **Duplicates**: exact copies and smaller/recompressed copies (WhatsApp).
-- **Favorites and categories** (albums), with a slideshow and export to ZIP or PDF.
-- English, French and Arabic.
-- **Remove**: takes the photo out of the results only.
-- **Delete**: moves the file to the Recycle Bin.
-- **Copy to "matched"**: copies the found photos into a new `matched` folder (`matched1`, `matched2`…) inside the searched folder. The originals stay where they are.
+[![Build](https://github.com/at-abdo/FaceSearch/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/at-abdo/FaceSearch/actions/workflows/build.yml)
 
-## Project layout
+### [⬇ Download for Windows or Linux](https://github.com/at-abdo/FaceSearch/releases/latest)
 
-| Path | What it is |
+Free · Works offline · English, Français, العربية
+
+<img src="docs/demo.gif" width="860" alt="Adding a face, choosing a folder, and seeing every photo of that person">
+
+</div>
+
+## What it does
+
+- **Search by face:** add a photo of someone, choose your folders, and see every photo they are in.
+- **People:** save someone by name, or let the app group the faces it finds.
+- **Several people:** find photos of two people together, or without someone.
+- **Videos and iPhone photos:** see the moments when the person appears. `.heic` photos work too.
+- **Duplicates:** find identical photos and smaller copies, such as those from WhatsApp.
+- **Albums:** favorites, categories, slideshow, and export to ZIP or PDF.
+- **Safe delete:** deleted photos go to the Recycle Bin, so you can restore them.
+
+| People | Duplicates |
 |---|---|
-| `face_search.py` | App + local web server (Python). Opens the interface in an Edge/Chrome app window |
-| `engine.py` | Face detection/recognition (OpenCV YuNet + SFace), videos, dates, cache, copy, Recycle Bin |
-| `analysis.py` | Matching several people, grouping faces, duplicates, ZIP/PDF export |
-| `win_integration.py` | Windows Start menu / Desktop shortcuts + Settings › Apps entry (portable version) |
-| `frontend/` | Interface (Angular) |
-| `models/` | The two face AI models (`.onnx`) |
-| `icon.svg`, `face_search.ico` | App icon |
-| `packaging/windows/` | `Face Search.exe` launcher source, installer script (Inno Setup), `.bat`, user guide |
-| `packaging/linux/` | Linux launcher scripts + guide |
-| `build.bat` | **Builds everything** into `dist/` |
-| `VERSION` | Version number used by the build |
-| `.github/workflows/build.yml` | Automatic build on GitHub |
+| ![People saved by name and groups of faces](docs/people.webp) | ![Identical photos side by side](docs/duplicates.webp) |
+| **Results** | **Dark theme** |
+| ![Photos found for one person](docs/results.webp) | ![The same results in the dark theme](docs/dark.webp) |
 
-`dist/`, `node_modules/` and other generated files are not committed (see `.gitignore`).
+## Install
 
-## Run while developing
+Get the files from the [latest release](https://github.com/at-abdo/FaceSearch/releases/latest).
 
-```powershell
-pip install -r requirements.txt
-cd frontend; npm install; npx ng build; cd ..
-python face_search.py
-```
-
-`Start Face Search.bat` does the same with a double-click once the interface is built.
-
-## Build the exe / installer after changing the code
-
-**One-time setup** on your PC: install [Node.js](https://nodejs.org), [Python](https://www.python.org/downloads/) (tick *Add to PATH*) and Inno Setup:
-
-```powershell
-winget install JRSoftware.InnoSetup
-```
-
-**Every time you change something:**
-
-1. Change the number in `VERSION` (for example `1.0.1`).
-2. Double-click `build.bat` (about 1 minute).
-3. Get the files from the `dist` folder:
-
-| File | For |
-|---|---|
-| `FaceSearch-Setup-1.0.1.exe` | **Installer**: Next › Install, adds Start menu / Desktop icons and an uninstaller |
-| `FaceSearch-portable-1.0.1.zip` | No install: unzip, double-click `Face Search.exe` (or `Install Face Search.bat`) |
-| `FaceSearch-linux-1.0.1.tar.gz` | Linux |
-
-### Or let GitHub build it
-
-After you push, GitHub builds everything automatically. See `.github/workflows/build.yml`.
-
-- **Every push** to `main`: open the **Actions** tab, click the run, and download **FaceSearch** under *Artifacts*.
-- **A release with download links:**
-
-  ```powershell
-  git tag v1.0.1
-  git push origin v1.0.1
-  ```
-
-  The Setup.exe, zip and Linux package then appear under **Releases**. The tag sets the version, so you don't need to edit `VERSION` for this.
-
-## Windows security warnings
-
-The `.exe` files are not digitally signed. A certificate costs money; for example, Azure Trusted Signing is about $10/month.
-
-| Windows | What users see | What to do |
+| System | File | How |
 |---|---|---|
-| Windows 10 / 11 (normal) | "Windows protected your PC" (SmartScreen) | Click **More info** › **Run anyway**. This is needed only once. |
-| Windows 11 with **Smart App Control** on | "An Application Control policy has blocked this file" | Use the portable zip and double-click **`Install Face Search.bat`**. It runs the signed Python inside the app, so it is not blocked. |
+| **Windows** | `FaceSearch-Setup-….exe` | Open it and follow the steps |
+| **Windows, no install** | `FaceSearch-portable-….zip` | Unzip, then open `Face Search.exe` |
+| **Linux** | `FaceSearch-linux-….tar.gz` | Extract it, then run `./FaceSearch/face-search.sh` ([details](packaging/linux/LISEZ-MOI%20-%20READ%20ME.txt)) |
 
-Don't tell users to turn off Smart App Control. Once it is off, Windows can't turn it back on without a reset. The `.bat` avoids the problem.
+**Windows shows a warning?** The app isn't digitally signed yet.
 
-With a code-signing certificate, sign `Face Search.exe` and the Setup.exe (`signtool sign …`). After that, no warning appears on any PC.
+- *"Windows protected your PC"*: click **More info**, then **Run anyway**.
+- *"An Application Control policy has blocked this file"*: use the portable zip and open **`Install Face Search.bat`**. Don't turn off Smart App Control.
+
+## Privacy
+
+- Everything runs on your computer. There is no account, and no photo, face or name is uploaded.
+- The app can tell you when a new version is out. It asks you first, then checks GitHub for the version number once a day. Like any website, GitHub sees your internet address.
+- On Linux, the first start downloads the libraries the app needs.
+- Search data is kept in a small hidden file inside each folder you search (`.facesearch_cache.npz`). Saved people, recent faces and favorites are in `%LOCALAPPDATA%\FaceSearch` on Windows and `~/.local/share/facesearch` on Linux.
+
+Face recognition makes mistakes. Check the results before you delete or share anything, and respect the privacy of the people in your photos.
+
+## For developers
+
+Python and OpenCV for the engine, Angular for the interface. See [how to run, test and build it](docs/DEVELOPMENT.md).
+
+## Licence
+
+[MIT](LICENSE), © 2026 AT-ABDO. The app also uses [other people's work](THIRD-PARTY.md), under their own licences.

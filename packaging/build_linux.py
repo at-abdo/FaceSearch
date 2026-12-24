@@ -41,6 +41,9 @@ with tarfile.open(OUT, "w:gz") as tar:
     add_bytes(tar, "face_search.py", text(os.path.join(HERE, "face_search.py")))
     add_bytes(tar, "engine.py", text(os.path.join(HERE, "engine.py")))
     add_bytes(tar, "analysis.py", text(os.path.join(HERE, "analysis.py")))
+    for name in ("LICENSE", "THIRD-PARTY.md"):
+        add_bytes(tar, name, text(os.path.join(HERE, name)))
+    add_bytes(tar, "updates.py", text(os.path.join(HERE, "updates.py")))
     add_bytes(tar, "VERSION", text(os.path.join(HERE, "VERSION")))
     for root, _, files in os.walk(WEB):
         for fn in files:
