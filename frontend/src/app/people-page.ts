@@ -2,13 +2,14 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, input, signal, TemplateRef, untracked } from '@angular/core';
 import type { App } from './app';
 import type { Found } from './api';
+import { AskCard } from './ask-card';
 import { Icon } from './icon';
 import { JobPanel } from './job-panel';
 
 /** Saved people, and everyone found automatically in the folders (grouped by face). */
 @Component({
   selector: 'people-page',
-  imports: [Icon, JobPanel, NgTemplateOutlet],
+  imports: [AskCard, Icon, JobPanel, NgTemplateOutlet],
   host: { class: 'main' },
   template: `
   @let a = app();
@@ -46,6 +47,7 @@ import { JobPanel } from './job-panel';
     </header>
     <job-panel [app]="a" job="people" [progress]="true" />
     <div class="scroller">
+      @if (a.status().busy !== 'people') { <ask-card [app]="a" /> }
       @if (a.saved().length) {
         <h3 class="section">{{ a.t('Saved people') }} <small>{{ a.t('Click someone to find all their photos.') }}</small></h3>
         <div class="people">
@@ -131,7 +133,7 @@ export class PeoplePage {
 
   protected async hide(f: Found) {
     try {
-      this.app().found.set((await this.app().api.hideFound(f.id)).found);
+      this.app().applyPeople(await this.app().api.hideFound(f.id));
     } catch (e) {
       this.app().fail(e);
     }

@@ -8,6 +8,7 @@
 | `engine.py` | Face detection/recognition (OpenCV YuNet + SFace), videos, dates, cache, copy, Recycle Bin |
 | `analysis.py` | Matching several people, grouping faces, duplicates, ZIP/PDF export |
 | `updates.py` | "New version available" notice (asks GitHub only if the user agreed) |
+| `watch.py` | Reads new photos in the background while the app is open |
 | `win_integration.py` | Windows Start menu / Desktop shortcuts + Settings › Apps entry (portable version) |
 | `frontend/` | Interface (Angular) |
 | `models/` | The two face AI models (`.onnx`) |
@@ -40,6 +41,22 @@ python -m unittest discover -s tests
 ```
 
 It takes a few seconds and uses a temporary folder: your own Face Search data and Recycle Bin are not touched. GitHub runs the same tests on Windows and Linux for every pull request. If one fails, nothing is built or released.
+
+## How accurate is it?
+
+Measured in December 2026 on [Labeled Faces in the Wild](https://vis-www.cs.umass.edu/lfw/): 13,233 photos of 5,749 public figures (not included here). Each search looks through all 13,233 photos, at the normal strictness (0.40):
+
+| Photos of the person added | Photos of them found | Wrong photos per search |
+|---|---|---|
+| 1 | 98.5% | 5.5 |
+| 3 | 99.6% | 4.3 |
+| 12 | 99.6% | 1.6 |
+
+Grouping everyone put 0.7% of the grouped faces with the wrong person, and missed 4.6% of the people who were in two photos or more.
+
+These are press photos, mostly of adults facing the camera, and the face model may have seen some of these people during its training. Expect more mistakes with children, close relatives, profiles, and photos taken many years apart.
+
+The numbers behind these results are `MORE_REFS`, `EDGE`, `ASK` and `ASK_ONE` in `analysis.py`. Measure again before you change them.
 
 ## Build the exe / installer after changing the code
 

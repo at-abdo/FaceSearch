@@ -30,9 +30,30 @@ export interface Found {
   faces: { id: number; box: number[] }[];
 }
 
+/** "Is this the same person?" Either a saved person (person) or another group (left), compared with `right`. */
+export interface Question {
+  a: string;
+  b: string;
+  person: { id: string; name: string; samples: string[] } | null;
+  left: QuestionSide | null;
+  right: QuestionSide;
+}
+export interface QuestionSide {
+  /** number of photos */
+  count: number;
+  faces: { id: number; box: number[] }[];
+}
+export interface Questions {
+  items: Question[];
+  total: number;
+  /** the last answer can be taken back */
+  undo: boolean;
+}
+
 export interface People {
   saved: Person[];
   found: Found[];
+  questions: Questions;
   groups?: Group[];
   id?: string;
   merged?: boolean;
@@ -140,6 +161,8 @@ export interface Update {
 export interface Status extends Job {
   busy: 'search' | 'people' | 'dups' | null;
   update: Update;
+  /** new photos read in the background */
+  watch: { on: boolean; active: boolean; todo: number; processed: number };
   people: Job;
   dups: Job;
 }
@@ -155,6 +178,15 @@ export interface AppState extends Status {
   dialogs: boolean;
   platform: string;
   appVersion: string;
+  /** false the very first time */
+  welcomed: boolean;
+}
+
+export interface Options {
+  recursive?: boolean;
+  videos?: boolean;
+  watch?: boolean;
+  welcomed?: boolean;
 }
 
 export interface RefsResult {
@@ -228,6 +260,8 @@ export class Api {
   scanPeople() { return this.req<Status>('POST', 'people/scan'); }
   foundPhotos(id: string) { return this.req<{ photos: Photo[] }>('GET', `people/found/${id}`); }
   hideFound(id: string) { return this.req<People>('POST', `people/found/${id}/hide`); }
+  answer(q: Question, said: 'yes' | 'no' | 'skip') { return this.req<People>('POST', 'people/answer', { a: q.a, b: q.b, said }); }
+  undoAnswer() { return this.req<People>('POST', 'people/undo'); }
   personFaceUrl(sample: string) { return `/api/people/face/${sample}?t=${this.token}`; }
   cropUrl(id: number, box: number[]) { return `/api/crop/${id}?b=${box.join(',')}&t=${this.token}`; }
 
@@ -252,7 +286,7 @@ export class Api {
   removeFolder(folder: string) { return this.req<{ folders: string[] }>('POST', 'folders/remove', { folder }); }
   setAutoUpdate(auto: boolean) { return this.req<Update>('POST', 'updates', { auto }); }
   checkUpdate() { return this.req<Update>('POST', 'updates/check'); }
-  setOptions(o: { recursive?: boolean; videos?: boolean }) { return this.req<unknown>('POST', 'options', o); }
+  setOptions(o: Options) { return this.req<unknown>('POST', 'options', o); }
 
   search() { return this.req<Status>('POST', 'search', {}); }
   stop() { return this.req<{ ok: boolean }>('POST', 'search/stop'); }

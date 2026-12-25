@@ -23,6 +23,7 @@ import re
 import threading
 import subprocess
 import webbrowser
+import zipfile
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -33,6 +34,7 @@ import numpy as np
 import analysis as A
 import engine as E
 import updates
+import watch
 
 MIN_SCORE = 0.20            # results below this are never sent (the UI slider starts at 0.25)
 IDLE_EXIT_SEC = 180         # no contact from the window for this long -> quit
@@ -49,6 +51,9 @@ MEDIA_MIME = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4", ".w
               ".mkv": "video/x-matroska", ".3gp": "video/3gpp", ".avi": "video/x-msvideo",
               ".wmv": "video/x-ms-wmv", ".mpg": "video/mpeg", ".mpeg": "video/mpeg"}
 MAX_PEOPLE = 4              # people wanted together in one search
+KNOWN = 0.50                # a group this similar to a saved person gets their name
+SAME_GROUP = 0.85           # a group found again in a later search (its average face moves a little)
+MAX_SINGLES = 8000          # faces seen only once that are kept for the questions (the biggest ones)
 
 DIALOG_TITLES = {
     "refs": {"en": "Choose clear photos of the face", "fr": "Choisissez des photos nettes du visage",
@@ -307,7 +312,7 @@ class Library:
 # =================================================================== saved people
 class People:
     """People saved by name. Each one keeps a few faces ("samples") used to search for them."""
-    MAX_SAMPLES = 12
+    MAX_SAMPLES = 24
     SAME = 0.97
     ID = re.compile(r"^[0-9a-f]{8}$")
     SID = re.compile(r"^[0-9a-f]{12}$")
@@ -369,12 +374,6 @@ class People:
         with open(self._file(sid, ".jpg"), "rb") as f:
             return f.read()
 
-    def matrix(self):
-        """(person ids, all embeddings) to recognise saved people."""
-        with self.lock:
-            pairs = [(p, self.feats[sid]) for p in self._load() for sid in p["samples"]]
-        return [p for p, _ in pairs], np.stack([f for _, f in pairs]) if pairs else E.EMPTY_EMB
-
     def save(self, name, samples):
         """Save a person; if the name already exists, add the faces to them. samples: [(embedding, jpeg)].
         Returns (id, True if the person already existed)."""
@@ -432,6 +431,16 @@ class People:
             for sid in p["samples"]:
                 self._drop(sid)
 
+    def take_back(self, pid, sids):
+        """Undo: remove faces that were just added."""
+        with self.lock:
+            p = self.get(pid)
+            gone = [s for s in p["samples"] if s in sids]
+            p["samples"] = [s for s in p["samples"] if s not in sids]
+            self._save()
+            for sid in gone:
+                self._drop(sid)
+
     def delete_sample(self, pid, sid):
         with self.lock:
             p = self.get(pid)
@@ -442,6 +451,70 @@ class People:
             p["samples"].remove(sid)
             self._save()
             self._drop(sid)
+
+
+# =================================================================== "Is this the same person?"
+class Answers:
+    """What the user answered. Only numbers describing the faces are kept (no photo), on this computer.
+    Each answer: a, b (average faces), same (yes / no), person (id of a saved person, or "")."""
+    MAX = 2000
+
+    def __init__(self, file):
+        self.file = file
+        self.lock = threading.RLock()
+        self.items = None
+
+    def _load(self):
+        if self.items is None:
+            try:
+                with np.load(self.file, allow_pickle=False) as z:
+                    a, b, same, who = z["a"], z["b"], z["same"], z["person"]
+                    if a.shape != b.shape or a.shape != (len(same), 128) or len(who) != len(same):
+                        raise ValueError("damaged file")
+                    self.items = [{"a": a[i], "b": b[i], "same": bool(same[i]), "person": str(who[i])}
+                                  for i in range(len(same))]
+            except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
+                self.items = []
+        return self.items
+
+    def _save(self):
+        os.makedirs(os.path.dirname(self.file), exist_ok=True)
+        def vectors(k):
+            return np.stack([x[k] for x in self.items]).astype(np.float32) if self.items else E.EMPTY_EMB
+        tmp = self.file + ".tmp"
+        with open(tmp, "wb") as f:
+            np.savez(f, a=vectors("a"),
+                     b=vectors("b"),
+                     same=np.array([x["same"] for x in self.items], bool),
+                     person=np.array([x["person"] for x in self.items], "U8"))
+        os.replace(tmp, self.file)
+
+    def list(self):
+        with self.lock:
+            return list(self._load())
+
+    def add(self, a, b, same, person=""):
+        with self.lock:
+            item = {"a": a, "b": b, "same": same, "person": person}
+            self.items = (self._load() + [item])[-self.MAX:]
+            self._save()
+            return item
+
+    def remove(self, item):
+        with self.lock:
+            self.items = [x for x in self._load() if x is not item]
+            self._save()
+
+    def forget_person(self, pid):
+        with self.lock:
+            if any(x["person"] == pid for x in self._load()):
+                self.items = [x for x in self.items if x["person"] != pid]
+                self._save()
+
+    def rejected(self, pid):
+        """Faces that are not this person, or None."""
+        no = [x["a"] for x in self.list() if x["person"] == pid and not x["same"]]
+        return np.stack(no) if no else None
 
 
 def write_json(file, data):
@@ -461,18 +534,27 @@ class FaceSearchApp:
         self.cleared = None                       # what "Clear all" removed, for Undo
         self.groups = [self._new_group("with")]   # people to find: [{id, mode: with|without, person, refs}]
         self.people = People(os.path.join(app_data_dir(), "people"))
+        self.answers = Answers(os.path.join(app_data_dir(), "people", "answers.npz"))
         self.recent = RecentFaces(os.path.join(app_data_dir(), "recent"))
         self.library = Library(os.path.join(app_data_dir(), "library.json"))
         self.settings_file = os.path.join(app_data_dir(), "settings.json")
-        self.folders, self.recursive, self.videos, upd = self._load_settings()
-        self.updates = updates.Updates(app_version(), upd, self._save_settings)
+        d = self._load_settings()
+        self.folders = d["folders"]
+        self.recursive, self.videos, self.welcomed = d["recursive"], d["videos"], d["welcomed"]
+        self.updates = updates.Updates(app_version(), d["updates"], self._save_settings)
+        self.watch = watch.Watcher(self, d["watch"])
+        self.index_lock = threading.Lock()        # one reader of the folders at a time (a job, or the watcher)
         self.items = {}                       # id -> result item (sent to UI)
         self.paths = {}                       # id -> absolute path
         self.path_ids = {}                    # path -> id
         self.next_id = secrets.randbelow(10 ** 9) + 1   # never reused, so the window can't show a picture it kept from an earlier run
         self.jobs = {k: {"phase": "idle", "version": 0} for k in ("search", "people", "dups")}
         self.busy = None                      # job running now
-        self.clusters = []                    # people found automatically: [{id, faces, center}]
+        self.clusters = []                    # faces grouped by person: [{id, faces, center, n (photos), person}]
+        self.doubts = []                      # [(likeness, group id, group id)] that may be the same person
+        self.joined = {}                      # id of a group that was joined -> id of the group it went to
+        self.skipped = set()                  # questions answered "Not sure"
+        self.undo = None                      # the state before the last answer
         self.dups = []                        # [{kind, ids}]
         self.stop_flag = threading.Event()
         self.scan_thread = None
@@ -488,26 +570,40 @@ class FaceSearchApp:
         try:
             with open(self.settings_file, encoding="utf-8") as f:
                 d = json.load(f)
-            folders = [x for x in d.get("folders", []) if isinstance(x, str) and os.path.isdir(x)]
-            return folders, bool(d.get("recursive", True)), bool(d.get("videos", True)), d.get("updates")
+            return {"folders": [x for x in d.get("folders", []) if isinstance(x, str) and os.path.isdir(x)],
+                    "recursive": bool(d.get("recursive", True)), "videos": bool(d.get("videos", True)),
+                    "watch": bool(d.get("watch", True)),
+                    "welcomed": bool(d.get("welcomed", True)),      # settings of an older version: not a new user
+                    "updates": d.get("updates")}
         except (OSError, ValueError, AttributeError, TypeError):
-            return [], True, True, None
+            return {"folders": [], "recursive": True, "videos": True, "watch": True, "welcomed": False, "updates": None}
 
     def _save_settings(self):
         try:
             with self.lock:
                 write_json(self.settings_file, {"folders": self.folders, "recursive": self.recursive,
-                                                "videos": self.videos, "updates": self.updates.to_save()})
+                                                "videos": self.videos, "watch": self.watch.on,
+                                                "welcomed": self.welcomed, "updates": self.updates.to_save()})
         except OSError:
             pass
 
+    def options(self):
+        return {"recursive": self.recursive, "videos": self.videos, "watch": self.watch.on, "welcomed": self.welcomed}
+
     def set_options(self, b):
         with self.lock:
+            before = self.options()
             if "recursive" in b:
                 self.recursive = bool(b["recursive"])
             if "videos" in b:
                 self.videos = bool(b["videos"])
-            self._save_settings()
+            if "watch" in b:
+                self.watch.on = bool(b["watch"])
+            if "welcomed" in b:
+                self.welcomed = bool(b["welcomed"])
+            if self.options() != before:
+                self._save_settings()
+                self.watch.restart()
 
     def add_folder(self, d):
         d = os.path.normpath(os.path.abspath(d))
@@ -516,11 +612,13 @@ class FaceSearchApp:
                 self.folders.append(d)
             self.known_dirs.add(d)
             self._save_settings()
+            self.watch.restart()
 
     def remove_folder(self, d):
         with self.lock:
             self.folders = [x for x in self.folders if x != d]
             self._save_settings()
+            self.watch.restart()
 
     # ---------------------------------------------------------- people to find
     @staticmethod
@@ -572,8 +670,8 @@ class FaceSearchApp:
 
     def _fill(self, g, pid):
         p = self.people.get(pid)
-        g["refs"] = [{"id": secrets.token_hex(4), "name": p["name"], "feat": feat, "face_jpg": jpg, "rid": None}
-                     for _, feat, jpg in self.people.samples(pid)]
+        g["refs"] = [{"id": secrets.token_hex(4), "name": p["name"], "feat": feat, "face_jpg": jpg, "rid": None,
+                      "sid": sid} for sid, feat, jpg in self.people.samples(pid)]
         g["person"] = {"id": p["id"], "name": p["name"]}
 
     def only_person(self, pid):
@@ -645,23 +743,10 @@ class FaceSearchApp:
         """Save the faces of a search group, or of a person found automatically."""
         if cid:
             c = self.cluster(cid)
-            samples = []
-            for path, box, feat in self._best_faces(c, 8):
-                try:
-                    samples.append((feat, face_jpeg(E.open_image(path, E.MAX_SIDE), box)))
-                except Exception:
-                    continue
-            if not samples:
-                raise ApiError(400, "The photos of this person could not be read.")
-            pid, known = self.people.save(name, samples)
+            pid, known = self.people.save(name, self._samples(c, 8))
             with self.lock:
                 c["person"] = pid
-                for other in [x for x in self.clusters if x is not c and x.get("person") == pid]:
-                    c["faces"] += other["faces"]           # same name given to two groups: one person
-                    self.clusters.remove(other)
-                m = np.stack([f[2] for f in c["faces"]]).sum(axis=0)
-                c["center"] = m / (np.linalg.norm(m) + 1e-9)
-                self.clusters.sort(key=lambda x: -len(x["faces"]))
+                self._recognise()
             return pid, known
         with self.lock:
             g = self.group(gid)
@@ -670,6 +755,23 @@ class FaceSearchApp:
         with self.lock:
             g["person"] = {"id": pid, "name": self.people.get(pid)["name"]}
         return pid, known
+
+    def _samples(self, c, n):
+        out = []
+        for path, box, feat in self._best_faces(c, n):
+            try:
+                out.append((feat, face_jpeg(E.open_image(path, E.MAX_SIDE), box)))
+            except Exception:
+                continue
+        if not out:
+            raise ApiError(400, "The photos of this person could not be read.")
+        return out
+
+    def forget_person(self, pid):
+        self.people.delete(pid)
+        self.answers.forget_person(pid)
+        with self.lock:
+            self.undo = None
 
     # ---------------------------------------------------------- jobs (search / people / duplicates)
     def _start(self, kind, work):
@@ -681,6 +783,7 @@ class FaceSearchApp:
             raise ApiError(400, "Choose a folder to search.")
         self.stop_flag.clear()
         self.busy = kind
+        self.watch.stop.set()                          # reading in the background waits
         job = self.jobs[kind]
         version = job["version"] + 1
         job.clear()
@@ -688,7 +791,8 @@ class FaceSearchApp:
 
         def run():
             try:
-                work(job, folders)
+                with self.index_lock:
+                    work(job, folders)
                 with self.lock:
                     job.update(phase="done", stopped=self.stop_flag.is_set(), eta=0)
             except Exception as e:
@@ -698,18 +802,22 @@ class FaceSearchApp:
                 with self.lock:
                     job["version"] += 1
                     self.busy = None
+                self.watch.wake.set()
 
         self.scan_thread = threading.Thread(target=run, daemon=True)
         self.scan_thread.start()
 
-    def _index(self, job, folders, videos, on_entry):
+    def _index(self, job, folders, videos, on_entry, stop=None, workers=E.WORKERS, low=False):
         """Analyse every photo/video of the folders (known ones come from the cache) and call
         on_entry(root folder, path, Entry) for each."""
+        stop = stop or self.stop_flag
         seen, todo, caches, total = set(), [], {}, 0
         for folder in folders:
             old = E.load_cache(folder)
             new = caches[folder] = {}
             for p in E.list_images(folder, self.recursive, videos):
+                if stop.is_set():
+                    return
                 norm = os.path.normcase(p)
                 if norm in seen:                       # a chosen folder inside another one
                     continue
@@ -735,8 +843,8 @@ class FaceSearchApp:
             return
         start = saved = time.time()
         touched = set()
-        ex = ThreadPoolExecutor(E.WORKERS)
-        futs = {ex.submit(E.analyze, p, old, self.stop_flag): (folder, key, p, sig) for folder, key, p, sig, old in todo}
+        ex = ThreadPoolExecutor(workers, initializer=E.low_priority if low else None)
+        futs = {ex.submit(E.analyze, p, old, stop): (folder, key, p, sig) for folder, key, p, sig, old in todo}
         try:
             for i, fut in enumerate(as_completed(futs), 1):
                 folder, key, p, sig = futs[fut]
@@ -754,13 +862,13 @@ class FaceSearchApp:
                         E.save_cache(f, caches[f])
                     touched.clear()
                     saved = time.time()
-                if self.stop_flag.is_set():
+                if stop.is_set():
                     break
         finally:
             ex.shutdown(wait=True, cancel_futures=True)
             for f in touched:
                 known = caches[f]
-                if not self.stop_flag.is_set():        # forget files that no longer exist
+                if not stop.is_set():        # forget files that no longer exist
                     known = {k: e for k, e in known.items() if os.path.exists(os.path.join(f, k))}
                 E.save_cache(f, known)
 
@@ -771,12 +879,14 @@ class FaceSearchApp:
                                else "Add a photo for each person first.")
             wanted = [np.stack([r["feat"] for r in g["refs"]]) for g in self.groups if g["mode"] == "with"]
             unwanted = [np.stack([r["feat"] for r in g["refs"]]) for g in self.groups if g["mode"] == "without"]
+            rejected = [self.answers.rejected(g["person"]["id"]) if g["person"] else None
+                        for g in self.groups if g["mode"] == "with"]
             if not self.busy:
                 self.set_options(options)
             many = len(self.folders) > 1
 
             def found(folder, path, entry):
-                m = A.match(entry, wanted, unwanted)
+                m = A.match(entry, wanted, unwanted, rejected)
                 if m and m["score"] >= MIN_SCORE:
                     self._add_result(folder, path, entry, m, many)
 
@@ -822,6 +932,7 @@ class FaceSearchApp:
     def status(self):
         with self.lock:
             return {**self.jobs["search"], "busy": self.busy, "update": self.updates.public(),
+                    "watch": self.watch.public(),
                     "people": dict(self.jobs["people"]), "dups": dict(self.jobs["dups"])}
 
     def results(self):
@@ -844,20 +955,193 @@ class FaceSearchApp:
                 job.update(phase="grouping", progress=0)
             m = np.stack(embs) if embs else E.EMPTY_EMB
             # after a Stop, the photos read so far are still grouped
-            groups = A.cluster(m, None, lambda f: job.update(progress=round(f, 3)))
-            out = []
+            groups = A.cluster(m, None, lambda f: job.update(progress=round(f * 0.9, 3)))
+            alone = np.ones(len(m), bool)
             for g in groups:
-                if len({faces[i][0] for i in g}) < 2:      # seen in one photo only: not worth a group
-                    continue
-                c = m[g].sum(axis=0)
-                c /= np.linalg.norm(c) + 1e-9
-                out.append({"id": secrets.token_hex(4), "center": c,
-                            "faces": [(faces[i][0], [round(float(v), 4) for v in faces[i][1]], m[i]) for i in g]})
+                alone[g] = False
+            alone = sorted(np.nonzero(alone)[0].tolist(), key=lambda i: -float(faces[i][1][2]))[:MAX_SINGLES]
+            out = [self._new_cluster([(faces[i][0], [round(float(v), 4) for v in faces[i][1]], m[i]) for i in g])
+                   for g in groups + [[i] for i in alone]]
+            if out:
+                self._apply_answers(out)
+            doubts = A.doubts(np.stack([c["center"] for c in out]), [len(c["faces"]) for c in out]) if out else []
             with self.lock:
                 self.clusters = out
+                self.doubts = [(s, out[i]["id"], out[j]["id"]) for s, i, j in doubts]
+                self.joined, self.skipped, self.undo = {}, set(), None
+                self._recognise()
 
         with self.lock:
             self._start("people", work)
+
+    @staticmethod
+    def _new_cluster(faces):
+        c = {"id": secrets.token_hex(4), "faces": faces, "person": None}
+        FaceSearchApp._measure(c)
+        return c
+
+    @staticmethod
+    def _measure(c):
+        m = np.stack([f[2] for f in c["faces"]]).sum(axis=0)
+        c["center"] = m / (np.linalg.norm(m) + 1e-9)
+        c["n"] = len({f[0] for f in c["faces"]})
+
+    def _join(self, clusters, a, b):
+        """Put group b into group a."""
+        a["faces"] = a["faces"] + b["faces"]
+        a["person"] = a["person"] or b["person"]
+        self._measure(a)
+        clusters.remove(b)
+        self.joined[b["id"]] = a["id"]
+
+    def _apply_answers(self, clusters):
+        """The user said earlier that two groups are the same person: join them again."""
+        for x in self.answers.list():
+            if x["same"]:
+                m = np.stack([c["center"] for c in clusters])
+                sa, sb = m @ x["a"], m @ x["b"]
+                i, j = int(np.argmax(sa)), int(np.argmax(sb))
+                if i != j and sa[i] >= SAME_GROUP and sb[j] >= SAME_GROUP:
+                    self._join(clusters, clusters[i], clusters[j])
+
+    def _recognise(self):
+        """Give the names of saved people to the groups, one group per person. Called with the lock held."""
+        saved = {p["id"]: np.stack([self.people.feats[s] for s in p["samples"]]) for p in self.people.list()}
+        for c in self.clusters:
+            if c["person"] not in saved:
+                c["person"] = None
+        free = [c for c in self.clusters if not c["person"]]
+        if saved and free:
+            ids, m = list(saved), np.stack([c["center"] for c in free])
+            s = np.stack([A.likeness(m, saved[pid]) for pid in ids])
+            for k, pid in enumerate(ids):
+                no = self.answers.rejected(pid)
+                if no is not None:
+                    s[k, (m @ no.T).max(axis=1) >= SAME_GROUP] = 0
+            for c, k, v in zip(free, s.argmax(axis=0), s.max(axis=0)):
+                if v >= KNOWN:
+                    c["person"] = ids[k]
+        first = {}
+        for c in sorted((c for c in self.clusters if c["person"]), key=lambda c: -len(c["faces"])):
+            if c["person"] in first:
+                self._join(self.clusters, first[c["person"]], c)
+            else:
+                first[c["person"]] = c
+        self.clusters.sort(key=lambda c: -len(c["faces"]))
+
+    # ---------------------------------------------------------- "Is this the same person?"
+    def _questions(self):
+        """[(value, group or None, group, person id or None)], the most useful first. With the lock held."""
+        by_id, answers = {c["id"]: c for c in self.clusters}, self.answers.list()
+        no_pairs = [x for x in answers if not x["same"] and not x["person"]]
+        rejected, out = {}, {}
+
+        def refused(pid, c):
+            if pid not in rejected:
+                rejected[pid] = self.answers.rejected(pid)
+            no = rejected[pid]
+            return no is not None and float((no @ c["center"]).max()) >= SAME_GROUP
+
+        def add(score, a, b, pid):
+            key = ("p:" + pid if pid else a["id"], b["id"])
+            if key in out or frozenset(key) in self.skipped:
+                return
+            small = min(a["n"] if a else 9, b["n"])
+            out[key] = (score + 0.02 * min(4.0, float(np.log2(small))), a, b, pid)
+
+        for score, i, j in self.doubts:
+            while i in self.joined:
+                i = self.joined[i]
+            while j in self.joined:
+                j = self.joined[j]
+            a, b = by_id.get(i), by_id.get(j)
+            if a is None or b is None or a is b or (a["person"] and b["person"]):
+                continue
+            if b["person"]:
+                a, b = b, a
+            if a["person"]:
+                if not refused(a["person"], b):
+                    add(score, a, b, a["person"])
+            elif not any((x["a"] @ a["center"] >= SAME_GROUP and x["b"] @ b["center"] >= SAME_GROUP)
+                         or (x["a"] @ b["center"] >= SAME_GROUP and x["b"] @ a["center"] >= SAME_GROUP) for x in no_pairs):
+                add(score, a, b, None)
+        free = [c for c in self.clusters if not c["person"]]
+        if free:                                       # saved people compared with everyone still unknown
+            m = np.stack([c["center"] for c in free])
+            mine = {c["person"]: c for c in self.clusters if c["person"]}
+            for p in self.people.list():
+                s = A.likeness(m, np.stack([self.people.feats[x] for x in p["samples"]]))
+                for i in np.nonzero(s >= A.ASK)[0]:
+                    if not refused(p["id"], free[i]):
+                        add(float(s[i]), mine.get(p["id"]), free[i], p["id"])
+        return sorted(out.values(), key=lambda q: -q[0])
+
+    def questions_public(self, most=12):
+        def side(c):
+            return {"count": c["n"], "faces": [{"id": self._id_for(p), "box": b} for p, b, _ in self._best_faces(c, 3)]}
+
+        with self.lock:
+            if self.busy == "people":
+                return {"items": [], "total": 0, "undo": False}
+            qs, out = self._questions(), []
+            for _, a, b, pid in qs[:most]:
+                who = None
+                if pid:
+                    p = self.people.get(pid)
+                    who = {"id": pid, "name": p["name"], "samples": p["samples"][:3]}
+                out.append({"a": "p:" + pid if pid else a["id"], "b": b["id"], "person": who,
+                            "left": None if who else side(a), "right": side(b)})
+            return {"items": out, "total": len(qs), "undo": self.undo is not None}
+
+    def answer(self, a, b, said):
+        """said: "yes", "no" or "skip"."""
+        if said not in ("yes", "no", "skip"):
+            raise ApiError(400, "Bad request.")
+        pid = a[2:] if a.startswith("p:") else None
+        c = self.cluster(b)
+        other = None if pid else self.cluster(a)
+        if pid:
+            person = self.people.get(pid)
+        if other is c:
+            raise ApiError(400, "Bad request.")
+        new = self._samples(c, 4) if pid and said == "yes" else []     # reads the photos: before taking the lock
+        with self.lock:
+            if self.busy == "people":
+                raise ApiError(409, "A search is already running.")
+            undo = {"clusters": [dict(x) for x in self.clusters], "joined": dict(self.joined),
+                    "skipped": set(self.skipped), "item": None, "pid": None, "sids": []}
+            if said == "skip":
+                self.skipped.add(frozenset((a, b)))
+            elif said == "no":
+                undo["item"] = self.answers.add(c["center"] if pid else other["center"], c["center"], False, pid or "")
+            elif pid:
+                before = set(person["samples"])
+                self.people.save(person["name"], new)
+                undo.update(pid=pid, sids=[s for s in person["samples"] if s not in before])
+                c["person"] = pid
+                for g in self.groups:                  # also in the search that is being prepared
+                    if g["person"] and g["person"]["id"] == pid:
+                        g["refs"] += [{"id": secrets.token_hex(4), "name": person["name"], "feat": feat, "face_jpg": jpg,
+                                       "rid": None, "sid": sid}
+                                      for sid, feat, jpg in self.people.samples(pid) if sid in undo["sids"]]
+            else:
+                undo["item"] = self.answers.add(other["center"], c["center"], True)
+                self._join(self.clusters, other, c)
+            self._recognise()
+            self.undo = undo
+
+    def undo_answer(self):
+        with self.lock:
+            u, self.undo = self.undo, None
+            if not u or self.busy == "people":
+                return
+            self.clusters, self.joined, self.skipped = u["clusters"], u["joined"], u["skipped"]
+            if u["item"]:
+                self.answers.remove(u["item"])
+            if u["sids"]:
+                self.people.take_back(u["pid"], u["sids"])
+                for g in self.groups:
+                    g["refs"] = [r for r in g["refs"] if r.get("sid") not in u["sids"]]
 
     def cluster(self, cid):
         with self.lock:
@@ -880,23 +1164,13 @@ class FaceSearchApp:
         return out
 
     def clusters_public(self):
-        who, known = self.people.matrix()
-        saved = {p["id"]: p for p in who}
         with self.lock:
-            out = []
-            for c in self.clusters:
-                person = None
-                if c.get("person") in saved:
-                    person = {"id": c["person"], "name": saved[c["person"]]["name"]}
-                elif len(known):
-                    s = known @ c["center"]
-                    i = int(np.argmax(s))
-                    if s[i] >= 0.5:
-                        person = {"id": who[i]["id"], "name": who[i]["name"]}
-                        c["person"] = who[i]["id"]
-                out.append({"id": c["id"], "count": len({f[0] for f in c["faces"]}), "person": person,
-                            "faces": [{"id": self._id_for(p), "box": b} for p, b, _ in self._best_faces(c, 4)]})
-            return out
+            self._recognise()
+            names = {p["id"]: p["name"] for p in self.people.list()}
+            return [{"id": c["id"], "count": c["n"],
+                     "person": {"id": c["person"], "name": names[c["person"]]} if c["person"] else None,
+                     "faces": [{"id": self._id_for(p), "box": b} for p, b, _ in self._best_faces(c, 4)]}
+                    for c in self.clusters if c["n"] > 1]      # seen in one photo only: not worth a group
 
     def cluster_photos(self, cid):
         c = self.cluster(cid)
@@ -910,6 +1184,7 @@ class FaceSearchApp:
     def hide_cluster(self, cid):
         with self.lock:
             self.clusters = [c for c in self.clusters if c["id"] != cid]
+            self.undo = None
 
     # ---------------------------------------------------------- duplicates
     def start_dups(self):
@@ -996,8 +1271,13 @@ class FaceSearchApp:
             self.dups = [dict(g, photos=[p for p in g["photos"] if p["id"] not in dead]) for g in self.dups]
             self.dups = [g for g in self.dups if len(g["photos"]) > 1]
             for c in self.clusters:
-                c["faces"] = [f for f in c["faces"] if f[0] not in gone]
+                left = [f for f in c["faces"] if f[0] not in gone]
+                if left and len(left) < len(c["faces"]):
+                    c["faces"] = left
+                    self._measure(c)
+                c["faces"] = left
             self.clusters = [c for c in self.clusters if c["faces"]]
+            self.undo = None
             self.jobs["search"]["version"] += 1
         return {"deleted": deleted, "failed": [i for i, p in pairs if p not in gone]}
 
@@ -1229,7 +1509,7 @@ def make_handler(app, token, port):
             if route == ("GET", "state"):
                 return self._json({"groups": app.groups_public(), "folders": app.folders, "recursive": app.recursive,
                                    "videos": app.videos, "heic": E.HEIC, "saved": app.people_public(), "trashName": E.TRASH_NAME, "dialogs": app.dialogs_available,
-                                   "platform": sys.platform, "appVersion": app_version(),
+                                   "platform": sys.platform, "appVersion": app_version(), "welcomed": app.welcomed,
                                    **app.status()})
             if route == ("POST", "ping"):
                 return self._json({"ok": True})
@@ -1273,7 +1553,8 @@ def make_handler(app, token, port):
             if parts[0] == "people":
                 if method == "GET":
                     if len(parts) == 1:
-                        return self._json({"saved": app.people_public(), "found": app.clusters_public()})
+                        return self._json({"saved": app.people_public(), "found": app.clusters_public(),
+                                           "questions": app.questions_public()})
                     if len(parts) == 3 and parts[1] == "face":
                         try:
                             data = app.people.face(parts[2])
@@ -1290,12 +1571,16 @@ def make_handler(app, token, port):
                 elif parts[1:] == ["scan"]:
                     app.start_people()
                     return self._json(app.status())
+                elif parts[1:] == ["answer"]:
+                    app.answer(str(b.get("a")), str(b.get("b")), b.get("said"))
+                elif parts[1:] == ["undo"]:
+                    app.undo_answer()
                 elif len(parts) == 4 and parts[1] == "found" and parts[3] == "hide":
                     app.hide_cluster(parts[2])
                 elif len(parts) == 3 and parts[2] == "rename":
                     app.people.rename(parts[1], b.get("name"))
                 elif len(parts) == 3 and parts[2] == "delete":
-                    app.people.delete(parts[1])
+                    app.forget_person(parts[1])
                 elif len(parts) == 3 and parts[2] == "forget":
                     app.people.delete_sample(parts[1], str(b.get("sample")))
                 elif len(parts) == 3 and parts[2] == "use":
@@ -1303,7 +1588,7 @@ def make_handler(app, token, port):
                 else:
                     raise ApiError(404, "Unknown request.")
                 return self._json({"saved": app.people_public(), "found": app.clusters_public(),
-                                   "groups": app.groups_public(), **out})
+                                   "questions": app.questions_public(), "groups": app.groups_public(), **out})
 
             # --- duplicates
             if route == ("GET", "dups"):
@@ -1380,7 +1665,7 @@ def make_handler(app, token, port):
                 return self._json({"folders": app.folders})
             if route == ("POST", "options"):
                 app.set_options(self._json_body())
-                return self._json({"recursive": app.recursive, "videos": app.videos})
+                return self._json(app.options())
 
             # --- new version available?
             if route == ("POST", "updates"):
@@ -1561,6 +1846,7 @@ def main():
 
     app = FaceSearchApp()
     app.updates.start_if_due()
+    app.watch.start()
     token = args.token or secrets.token_urlsafe(24)
     # A fixed port keeps the same web address, so the window remembers settings such as the
     # camera permission. If it's taken (e.g. a second copy is open), any free port is used.
@@ -1627,6 +1913,7 @@ def main():
     except KeyboardInterrupt:
         pass
     app.stop_flag.set()
+    app.watch.close()
     server.shutdown()
 
 

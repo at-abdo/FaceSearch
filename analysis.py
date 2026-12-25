@@ -14,7 +14,10 @@ import numpy as np
 import engine as E
 
 HIT_MIN = 0.25              # video moments below this are never sent (lowest value of the UI slider)
-EDGE = 0.48                 # two faces this similar are linked when grouping people
+MORE_REFS = 0.02            # with more photos of the person, strangers match more often by chance: ask a bit more
+REJECTED = 0.50             # a face this close to someone the user said "no" to is that other person
+EDGE = 0.52                 # two faces this similar are linked when grouping people
+ASK, ASK_ONE = 0.44, 0.47   # below that, no question "same person?" (ASK_ONE: when both are single photos)
 MERGE = 0.60                # two groups whose average faces are this similar become one
 MIN_FACE = 0.018            # ignore tiny background faces when grouping (fraction of the photo width)
 LOOK_BITS = 14              # photos whose 256-bit hashes differ by at most this look the same
@@ -40,12 +43,22 @@ def _assign(sims):
     return best
 
 
-def match(entry, wanted, unwanted):
+def likeness(embs, refs):
+    """How much each face looks like the person of these reference faces."""
+    return (embs @ refs.T).max(axis=1) - MORE_REFS * float(np.log2(len(refs)))
+
+
+def match(entry, wanted, unwanted, rejected=None):
     """Compare a photo/video with people. wanted / unwanted: lists of [n, 128] arrays (one per person).
+    rejected: for each wanted person, the faces the user said are someone else (or None).
     Returns None, or {score, boxes, avoid, t, hits}."""
     if not len(entry.embs):
         return None
-    sims = np.stack([(entry.embs @ w.T).max(axis=1) for w in wanted])
+    sims = np.stack([likeness(entry.embs, w) for w in wanted])
+    for i, no in enumerate(rejected or []):
+        if no is not None and len(no):
+            other = (entry.embs @ no.T).max(axis=1)
+            sims[i, (other >= REJECTED) & (other > sims[i])] = 0
     out = {"t": None, "hits": None}
     if len(entry.times):                                  # video: everyone must be there at the same moment
         best, hits = (-1.0, None, 0.0), []
@@ -66,7 +79,7 @@ def match(entry, wanted, unwanted):
         return None
     out["score"] = score
     out["boxes"] = [[round(float(v), 4) for v in entry.boxes[f]] for f in faces]
-    out["avoid"] = max((float((entry.embs @ u.T).max()) for u in unwanted), default=0.0)
+    out["avoid"] = max((float(likeness(entry.embs, u).max()) for u in unwanted), default=0.0)
     return out
 
 
@@ -132,6 +145,24 @@ def cluster(embs, stop=None, progress=None):
         merged.append(g)
         cents.append(c)
     return sorted(merged, key=len, reverse=True)
+
+
+def doubts(centers, sizes, stop=None, most=3000):
+    """Pairs of groups that may be the same person: [(likeness, i, j)], most alike first.
+    centers: average face of each group; sizes: number of faces (1 = seen only once)."""
+    n, single, out = len(centers), np.asarray(sizes) < 2, []
+    for a in range(0, n, 1024):
+        if stop is not None and stop.is_set():
+            break
+        s = centers[a:a + 1024] @ centers.T
+        i, j = np.nonzero(s >= ASK)
+        v = s[i, j]
+        i += a
+        ok = (i < j) & ((v >= ASK_ONE) | ~(single[i] & single[j]))
+        out += zip(v[ok].tolist(), i[ok].tolist(), j[ok].tolist())
+        if len(out) > 4 * most:
+            out = sorted(out, reverse=True)[:most]
+    return sorted(out, reverse=True)[:most]
 
 
 # ----------------------------------------------------------------- duplicates

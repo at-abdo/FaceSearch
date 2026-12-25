@@ -327,6 +327,30 @@ def load_cache(folder):
     return {}
 
 
+def can_cache(folder):
+    """Can we write in this folder?"""
+    p = os.path.join(folder, CACHE_NAME) + ".tmp"
+    try:
+        open(p, "wb").close()
+        os.remove(p)
+        return True
+    except OSError:
+        return False
+
+
+def low_priority():
+    """The calling thread only uses the processor when nothing else needs it."""
+    try:
+        if IS_WIN:
+            k = ctypes.WinDLL("kernel32")
+            k.GetCurrentThread.restype = ctypes.c_void_p
+            k.SetThreadPriority(ctypes.c_void_p(k.GetCurrentThread()), -2)       # THREAD_PRIORITY_LOWEST
+        elif not IS_MAC:
+            os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)
+    except (OSError, AttributeError):
+        pass
+
+
 def save_cache(folder, entries):
     p = os.path.join(folder, CACHE_NAME)
     try:

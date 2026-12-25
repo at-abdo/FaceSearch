@@ -1,6 +1,6 @@
 import { Component, computed, effect, ElementRef, inject, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { Api, Category, Found, Group, Item, Library, Person, Photo, RecentFace, Sel, Status, Update } from './api';
+import { Api, Category, Found, Group, Item, Library, Options, People, Person, Photo, Question, Questions, RecentFace, Sel, Status, Update } from './api';
 import { DupsPage } from './dups-page';
 import { PeoplePage } from './people-page';
 import { Slideshow } from './slideshow';
@@ -9,8 +9,8 @@ import { Lang, locale, translate } from './i18n';
 
 type Density = 's' | 'm' | 'l';
 type Theme = 'auto' | 'light' | 'dark';
-export type Page = 'search' | 'people' | 'favorites' | 'categories' | 'duplicates' | 'about';
-const PAGES: Page[] = ['search', 'people', 'favorites', 'categories', 'duplicates', 'about'];
+export type Page = 'search' | 'people' | 'favorites' | 'categories' | 'duplicates' | 'settings' | 'about';
+const PAGES: Page[] = ['search', 'people', 'favorites', 'categories', 'duplicates', 'settings', 'about'];
 type Sort = 'score' | 'new' | 'old';
 
 /** The "type a name" dialog is shared by categories and people. */
@@ -98,8 +98,12 @@ export class App implements OnInit, OnDestroy {
   readonly recursive = signal(true);
   readonly trashName = signal('Recycle Bin');
   readonly dialogsOk = signal(true);
-  readonly status = signal<Status>({ phase: 'idle', version: 0, busy: null, update: { auto: false, available: null, url: null, checked: 0 }, people: { phase: 'idle', version: 0 }, dups: { phase: 'idle', version: 0 } });
+  readonly status = signal<Status>({ phase: 'idle', version: 0, busy: null, update: { auto: false, available: null, url: null, checked: 0 }, watch: { on: true, active: false, todo: 0, processed: 0 }, people: { phase: 'idle', version: 0 }, dups: { phase: 'idle', version: 0 } });
   readonly items = signal<Item[]>([]);
+  /** first launch: step of the welcome screen (1 face, 2 folder, 3 search), or null */
+  readonly welcome = signal<1 | 2 | 3 | null>(null);
+  /** saved people of the search whose faces are all shown */
+  readonly allFaces = signal<Set<string>>(new Set());
   /** photos shown by the People / Duplicates pages, for the viewer */
   readonly pageList = signal<Photo[]>([]);
   /** changes whenever photos were deleted, so pages can refresh */
@@ -209,7 +213,7 @@ export class App implements OnInit, OnDestroy {
   readonly updateCard = computed(() => {
     const u = this.status().update;
     if (u.available && u.available !== this.updateLater() && this.page() !== 'about') return 'new';
-    return u.auto === null && !this.scanning() ? 'ask' : null;
+    return u.auto === null && !this.scanning() && !this.welcome() ? 'ask' : null;
   });
   readonly facesReady = computed(() => this.groups().length > 0 && this.groups().every((g) => g.refs.length > 0));
   readonly searchBlocker = computed(() =>
@@ -280,6 +284,7 @@ export class App implements OnInit, OnDestroy {
       this.dialogsOk.set(s.dialogs);
       this.appVersion.set(s.appVersion);
       this.status.set(s);
+      if (!s.welcomed) this.welcome.set(1);
       await this.loadLibrary();
       if (s.phase !== 'idle') await this.fetchResults();
     } catch (e) {
@@ -311,7 +316,7 @@ export class App implements OnInit, OnDestroy {
     } catch {
       this.connected.set(false);
     }
-    this.schedule(this.status().busy ? 500 : 15000);
+    this.schedule(this.status().busy ? 500 : this.status().watch.active ? 3000 : 15000);
   }
 
   /** A job was just started: follow it closely. */
@@ -460,8 +465,7 @@ export class App implements OnInit, OnDestroy {
         const r = d.mode === 'renamePerson' ? await this.api.renamePerson(d.id!, name)
           : await this.api.savePerson(name, d.mode === 'person' ? { group: d.id } : { found: d.id });
         this.nameDialog.set(null);
-        this.saved.set(r.saved);
-        this.found.set(r.found);
+        this.applyPeople(r);
         if (r.groups) this.groups.set(r.groups);
         if (d.mode !== 'renamePerson') this.toast('ok', this.t(r.merged ? 'Photos added to {name}' : '{name} is saved', { name }));
       }
@@ -474,11 +478,43 @@ export class App implements OnInit, OnDestroy {
   /** people found automatically (People page) */
   readonly found = signal<Found[]>([]);
 
+  readonly questions = signal<Questions>({ items: [], total: 0, undo: false });
+  readonly answering = signal(false);
+
+  applyPeople(r: People) {
+    this.saved.set(r.saved);
+    this.found.set(r.found);
+    this.questions.set(r.questions);
+  }
+
+  async answer(q: Question, said: 'yes' | 'no' | 'skip') {
+    if (this.answering()) return;
+    this.answering.set(true);
+    try {
+      const r = await this.api.answer(q, said);
+      this.applyPeople(r);
+      if (r.groups) this.groups.set(r.groups);
+    } catch (e) {
+      this.fail(e);
+      await this.loadPeople(); // the question may be out of date
+    } finally {
+      this.answering.set(false);
+    }
+  }
+  async undoAnswer() {
+    try {
+      const r = await this.api.undoAnswer();
+      this.applyPeople(r);
+      if (r.groups) this.groups.set(r.groups);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
   async loadPeople() {
     try {
       const r = await this.api.people();
-      this.saved.set(r.saved);
-      this.found.set(r.found);
+      this.applyPeople(r);
     } catch (e) {
       this.fail(e);
     }
@@ -502,8 +538,7 @@ export class App implements OnInit, OnDestroy {
     if (!p) return;
     try {
       const r = await this.api.deletePerson(p.id);
-      this.saved.set(r.saved);
-      this.found.set(r.found);
+      this.applyPeople(r);
       this.personDelete.set(null);
     } catch (e) {
       this.fail(e);
@@ -1002,10 +1037,31 @@ export class App implements OnInit, OnDestroy {
   baseName(f: string) {
     return f.split(/[\\/]/).filter(Boolean).pop() || f;
   }
-  setOption(o: { recursive?: boolean; videos?: boolean }) {
+  setOption(o: Options) {
     if (o.recursive !== undefined) this.recursive.set(o.recursive);
     if (o.videos !== undefined) this.videos.set(o.videos);
+    if (o.watch !== undefined) this.status.update((s) => ({ ...s, watch: { ...s.watch, on: !!o.watch, active: !!o.watch && s.watch.active } }));
     this.api.setOptions(o).catch((e) => this.fail(e));
+  }
+
+  // ---------------------------------------------------------------- welcome screen
+  closeWelcome(search = false) {
+    this.welcome.set(null);
+    this.setOption({ welcomed: true });
+    if (search) {
+      this.go('search');
+      this.search();
+    }
+  }
+  toggleFaces(id: string) {
+    this.allFaces.update((s) => {
+      const n = new Set(s);
+      if (!n.delete(id)) n.add(id);
+      return n;
+    });
+  }
+  shownRefs(g: Group) {
+    return g.person && !this.allFaces().has(g.id) && g.refs.length > 8 ? g.refs.slice(0, 7) : g.refs;
   }
 
   // ---------------------------------------------------------------- new versions
@@ -1250,6 +1306,7 @@ export class App implements OnInit, OnDestroy {
       if (ev.key === 'Escape') this.recentOpen.set(false);
       return;
     }
+    if (this.welcome()) return;
     if (this.addMenu() && ev.key === 'Escape') return this.addMenu.set(null);
     if (this.catPicker() || this.nameDialog() || this.catDelete() || this.personDelete() || this.personPicker()) {
       if (ev.key === 'Escape') {
@@ -1288,6 +1345,13 @@ export class App implements OnInit, OnDestroy {
   }
 
   // ---------------------------------------------------------------- prefs
+  readonly langs: [Lang, string][] = [['en', 'English'], ['fr', 'Français'], ['ar', 'العربية']];
+  readonly themes: [Theme, string][] = [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']];
+  openRecent() {
+    this.addTo.set('');
+    this.recentOpen.set(true);
+    this.loadRecent();
+  }
   cycleTheme() {
     this.theme.update((t) => (t === 'auto' ? 'light' : t === 'light' ? 'dark' : 'auto'));
   }
