@@ -793,3 +793,59 @@ people-page, dups-page { display: flex; }
 .seg.dark { background: rgba(255, 255, 255, .1); border-color: transparent; }
 .seg.dark button { color: rgba(255, 255, 255, .75); }
 .seg.dark button.on { background: rgba(255, 255, 255, .22); color: #fff; }
+
+/* ---------------------------------------------------------------- settings */
+.scroller.settings { padding: 24px 32px 60px; }
+.settings .about-grid { align-items: start; }
+.set-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 13.5px; color: var(--text-2); }
+.face.more { display: grid; place-items: center; font-weight: 700; font-size: 14px; color: var(--accent); }
+
+/* ---------------------------------------------------------------- welcome screen */
+.welcome-screen { position: fixed; inset: 0; z-index: 28; overflow: auto; display: grid; place-items: center; padding: 24px 16px; background: var(--bg); animation: fade-in .2s; }
+.welcome-card {
+  width: min(640px, 100%); padding: 26px 28px 22px; border-radius: 22px; display: flex; flex-direction: column; gap: 20px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-lg);
+}
+.welcome-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.welcome-card header img { border-radius: 14px; }
+.welcome-card header > div:not(.seg) { flex: 1; min-width: 200px; }
+.welcome-card header h2 { font-size: 20px; }
+.welcome-card p { color: var(--text-2); font-size: 13.5px; }
+.welcome-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 8px; }
+.welcome-steps li { flex: 1; display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 3px solid var(--surface-3); font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.welcome-steps li.on { border-color: var(--accent); color: var(--text); }
+.welcome-steps li.on .num { background: var(--accent); color: var(--on-accent); }
+.welcome-steps li.done { border-color: var(--ok); }
+.welcome-steps li.done .num { background: var(--ok); color: #fff; }
+.welcome-body { min-height: 250px; display: flex; flex-direction: column; gap: 14px; }
+.welcome-body h3 { font-size: 17px; }
+.welcome-body .faces { padding: 4px; }
+.welcome-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.welcome-choices button {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 12px; border-radius: 14px;
+  background: var(--surface-2); border: 1.5px dashed var(--accent-ring); transition: background .15s, border-color .15s;
+}
+.welcome-choices button:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+.welcome-choices app-icon { color: var(--accent); }
+.welcome-choices small { color: var(--muted); font-size: 12px; }
+.welcome-folders { display: flex; flex-wrap: wrap; gap: 8px; }
+.welcome-card footer { display: flex; align-items: center; gap: 10px; }
+.welcome-card footer .btn { min-width: 96px; height: 40px; }
+
+/* ---------------------------------------------------------------- "is this the same person?" */
+.ask {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 18px 28px; padding: 18px 22px; margin-bottom: 28px;
+  border-radius: var(--radius); background: var(--surface); border: 1px solid var(--accent-ring); box-shadow: var(--shadow);
+}
+ask-card .notice { margin: 0 0 22px; }
+.ask-faces { display: flex; align-items: center; gap: 16px; }
+.ask-side { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 200px; }
+.ask-side span { display: flex; }
+.ask-side img { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; border: 3px solid var(--surface); background: var(--thumb-bg); }
+.ask-side img + img { margin-inline-start: -30px; }
+.ask-side small { font-size: 12.5px; font-weight: 600; color: var(--text-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-mark { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.ask-text { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 6px; }
+.ask-text h3 { font-size: 17px; }
+.ask-text p { font-size: 13px; color: var(--text-2); }
+.ask-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }

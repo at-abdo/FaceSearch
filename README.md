@@ -20,6 +20,8 @@ Free · Works offline · English, Français, العربية
 
 - **Search by face:** add a photo of someone, choose your folders, and see every photo they are in.
 - **People:** save someone by name, or let the app group the faces it finds.
+- **Learns from you:** when it isn't sure about a face, it asks "Is this the same person?", and your answers improve the next searches.
+- **New photos:** while the app is open, new photos in your folders are read in the background, so searches stay fast. You can turn this off in Settings.
 - **Several people:** find photos of two people together, or without someone.
 - **Videos and iPhone photos:** see the moments when the person appears. `.heic` photos work too.
 - **Duplicates:** find identical photos and smaller copies, such as those from WhatsApp.
@@ -52,7 +54,7 @@ Get the files from the [latest release](https://github.com/at-abdo/FaceSearch/re
 - Everything runs on your computer. There is no account, and no photo, face or name is uploaded.
 - The app can tell you when a new version is out. It asks you first, then checks GitHub for the version number once a day. Like any website, GitHub sees your internet address.
 - On Linux, the first start downloads the libraries the app needs.
-- Search data is kept in a small hidden file inside each folder you search (`.facesearch_cache.npz`). Saved people, recent faces and favorites are in `%LOCALAPPDATA%\FaceSearch` on Windows and `~/.local/share/facesearch` on Linux.
+- Search data is kept in a small hidden file inside each folder you search (`.facesearch_cache.npz`). Saved people, your answers about faces, recent faces and favorites are in `%LOCALAPPDATA%\FaceSearch` on Windows and `~/.local/share/facesearch` on Linux.
 
 Face recognition makes mistakes. Check the results before you delete or share anything, and respect the privacy of the people in your photos.
 

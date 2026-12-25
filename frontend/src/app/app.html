@@ -1,4 +1,4 @@
-<div class="shell" [class.full]="page() !== 'search'">
+<div class="shell" [class.full]="page() !== 'search'" [attr.inert]="welcome() ? '' : null">
   <!-- ============================================================ NAVIGATION -->
   <nav class="rail" [attr.aria-label]="t('Pages')">
     <img class="rail-logo" src="icon.svg" alt="Face Search" width="40" height="40" />
@@ -20,6 +20,9 @@
       <app-icon name="copy" [size]="20" /><span>{{ t('Duplicates') }}</span>
     </button>
     <span class="spacer"></span>
+    <button [class.on]="page() === 'settings'" (click)="go('settings')" [attr.aria-current]="page() === 'settings' ? 'page' : null">
+      <app-icon name="settings" [size]="20" /><span>{{ t('Settings') }}</span>
+    </button>
     <button [class.on]="page() === 'about'" (click)="go('about')" [attr.aria-current]="page() === 'about' ? 'page' : null">
       <app-icon name="info" [size]="20" /><span>{{ t('About') }}</span>
     </button>
@@ -60,13 +63,16 @@
               </div>
             }
             <div class="faces">
-              @for (r of g.refs; track r.id) {
+              @for (r of shownRefs(g); track r.id) {
                 <div class="face" [title]="r.name">
                   <img [src]="api.refFaceUrl(r.id)" alt="" />
                   <button class="face-x" (click)="removeRef(r.id)" [attr.aria-label]="t('Remove')">
                     <app-icon name="x" [size]="11" [stroke]="3" />
                   </button>
                 </div>
+              }
+              @if (shownRefs(g).length < g.refs.length) {
+                <button class="face more" (click)="toggleFaces(g.id)" [title]="t('Show all')" [attr.aria-label]="t('Show all')">+{{ g.refs.length - shownRefs(g).length }}</button>
               }
               <div class="add-wrap">
                 <button class="face add" [class.open]="addMenu() === g.id" (click)="toggleAddMenu($event, g)" [disabled]="addingRef()"
@@ -129,36 +135,7 @@
           <span class="num">@if (folders().length) { <app-icon name="check" [size]="13" [stroke]="3" /> } @else { 2 }</span>
           <h2>{{ t('Where should I look?') }}</h2>
         </div>
-        @for (f of folders(); track f) {
-          <div class="folder-card">
-            <span class="folder-ico"><app-icon name="folder" [size]="20" /></span>
-            <span class="folder-txt">
-              <strong>{{ baseName(f) }}</strong>
-              <small [title]="f"><bdi>{{ f }}</bdi></small>
-            </span>
-            <button class="icon-btn tiny" (click)="removeFolder(f)" [title]="t('Don’t search here')" [attr.aria-label]="t('Don’t search here')"><app-icon name="x" [size]="14" /></button>
-          </div>
-        }
-        <button class="folder-card unset" (click)="pickFolder()">
-          <span class="folder-ico"><app-icon name="folderPlus" [size]="20" /></span>
-          <span class="folder-txt"><strong>{{ folders().length ? t('Add another folder') : t('Choose a folder') }}</strong></span>
-        </button>
-        @if (editingPath() || !dialogsOk()) {
-          <input class="path-input" [value]="folderInput()" (input)="folderInput.set($any($event.target).value)"
-                 (keydown.enter)="applyFolder()" (blur)="applyFolder()" [placeholder]="t('Type or paste a folder path')" />
-        } @else {
-          <button class="link small" (click)="editingPath.set(true)">{{ t('Or paste a folder path, then press Enter') }}</button>
-        }
-        <label class="switch">
-          <input type="checkbox" [checked]="recursive()" (change)="setOption({ recursive: $any($event.target).checked })" />
-          <span class="track"><span class="knob"></span></span>
-          {{ t('Include subfolders') }}
-        </label>
-        <label class="switch">
-          <input type="checkbox" [checked]="videos()" (change)="setOption({ videos: $any($event.target).checked })" />
-          <span class="track"><span class="knob"></span></span>
-          {{ t('Search in videos too (slower)') }}
-        </label>
+        <ng-container *ngTemplateOutlet="folderBlock" />
       </section>
 
       <!-- Step 3: search -->
@@ -175,6 +152,7 @@
           </button>
           @if (searchBlocker()) { <p class="hint center">{{ searchBlocker() }}</p> }
           @else if (otherBusy()) { <p class="hint center">{{ t('Wait: Face Search is still reading your photos on another page.') }}</p> }
+          @else if (status().watch.active && status().watch.todo) { <p class="hint center"><ng-container *ngTemplateOutlet="watchState" /></p> }
         }
       </section>
     </div>
@@ -483,6 +461,63 @@
       </div>
     }
   </main>
+  } @else if (page() === 'settings') {
+  <!-- ============================================================ SETTINGS -->
+  <main class="main">
+    <header class="toolbar"><div class="title"><h2>{{ t('Settings') }}</h2></div></header>
+    <div class="scroller settings">
+      <div class="about-grid">
+        <section class="about-card">
+          <h3><app-icon name="auto" [size]="18" /> {{ t('Appearance') }}</h3>
+          <div class="set-row"><span>{{ t('Language') }}</span><ng-container *ngTemplateOutlet="langSeg" /></div>
+          <div class="set-row"><span>{{ t('Theme') }}</span>
+            <div class="seg" role="group" [attr.aria-label]="t('Theme')">
+              @for (x of themes; track x[0]) { <button [class.on]="theme() === x[0]" [attr.aria-pressed]="theme() === x[0]" (click)="theme.set(x[0])">{{ t(x[1]) }}</button> }
+            </div>
+          </div>
+          <div class="set-row"><span>{{ t('Thumbnail size') }}</span><ng-container *ngTemplateOutlet="densitySeg" /></div>
+        </section>
+
+        <section class="about-card">
+          <h3><app-icon name="folder" [size]="18" /> {{ t('Folders') }}</h3>
+          <ng-container *ngTemplateOutlet="folderBlock" />
+        </section>
+
+        <section class="about-card">
+          <h3><app-icon name="clock" [size]="18" /> {{ t('New photos') }}</h3>
+          <label class="switch">
+            <input type="checkbox" [checked]="status().watch.on" (change)="setOption({ watch: $any($event.target).checked })" />
+            <span class="track"><span class="knob"></span></span>
+            {{ t('Read new photos in the background') }}
+          </label>
+          <p class="about-small">{{ t('While Face Search is open, it looks for new photos in your folders every minute and reads them gently, so your next search is faster. Everything stays on this computer.') }}</p>
+          @if (status().watch.active && status().watch.todo) { <p role="status"><ng-container *ngTemplateOutlet="watchState" /></p> }
+        </section>
+
+        <section class="about-card">
+          <h3><app-icon name="search" [size]="18" /> {{ t('Search') }}</h3>
+          <div class="set-row"><span>{{ t('Match strictness') }}</span>
+            <div class="strict">
+              <span>{{ t('Loose') }}</span>
+              <input type="range" min="0.25" max="0.6" step="0.01" [value]="threshold()" (input)="setThreshold($event)" [attr.aria-label]="t('Match strictness')" />
+              <span>{{ t('Strict') }}</span>
+            </div>
+          </div>
+          <p class="about-small">{{ t('Loose finds more photos but makes more mistakes. Strict makes fewer mistakes but can miss some photos.') }}</p>
+          @if (threshold() !== 0.4) { <button class="link small" (click)="threshold.set(0.4)">{{ t('Back to the normal setting') }}</button> }
+        </section>
+
+        <ng-container *ngTemplateOutlet="updatesCard" />
+
+        <section class="about-card">
+          <h3><app-icon name="user" [size]="18" /> {{ t('Help and saved faces') }}</h3>
+          <button class="btn about-btn" (click)="welcome.set(1)"><app-icon name="sparkle" [size]="16" /> {{ t('Show the welcome screen') }}</button>
+          <button class="btn about-btn" (click)="openRecent()"><app-icon name="clock" [size]="16" /> {{ t('See or clear recent faces') }}</button>
+          <button class="btn about-btn" (click)="go('people')"><app-icon name="people" [size]="16" /> {{ t('Manage saved people') }}</button>
+        </section>
+      </div>
+    </div>
+  </main>
   } @else {
   <!-- ============================================================ ABOUT -->
   <main class="main">
@@ -521,24 +556,7 @@
           </ul>
         </section>
 
-        <section class="about-card">
-          <h3><app-icon name="download" [size]="18" /> {{ t('Updates') }}</h3>
-          @if (status().update.available) {
-            <p><b>{{ t('Version {v} is available', { v: status().update.available! }) }}</b></p>
-            <a class="btn primary about-btn" [href]="status().update.url" target="_blank" rel="noopener noreferrer"><app-icon name="external" [size]="16" /> {{ t('See and download') }}</a>
-          } @else {
-            <button class="btn about-btn" (click)="checkUpdate()" [disabled]="checkingUpdate()">
-              @if (checkingUpdate()) { <span class="spinner"></span> } {{ t('Check now') }}
-            </button>
-            @if (updateMsg()) { <p role="status">{{ t(updateMsg()) }}</p> }
-          }
-          <label class="switch">
-            <input type="checkbox" [checked]="status().update.auto === true" (change)="setAutoUpdate($any($event.target).checked)" />
-            <span class="track"><span class="knob"></span></span>
-            {{ t('Check once a day') }}
-          </label>
-          <p class="about-small">{{ t('The app only asks GitHub for the latest version number. Like any website, GitHub sees your internet address. No photo, face or name is sent.') }}</p>
-        </section>
+        <ng-container *ngTemplateOutlet="updatesCard" />
 
         <section class="about-card">
           <h3><app-icon name="star" [size]="18" /> {{ t('Features') }}</h3>
@@ -550,6 +568,8 @@
             <li>{{ t('Videos and iPhone photos (HEIC), several folders at once, filter by date') }}</li>
             <li>{{ t('Favorites and categories (albums), slideshow, export to ZIP or PDF') }}</li>
             <li>{{ t('Find duplicate photos') }}</li>
+            <li>{{ t('Reads new photos in the background, so searches stay fast') }}</li>
+            <li>{{ t('Asks you about faces it isn’t sure of, and learns from your answers') }}</li>
             <li>{{ t('Copy matches to a new “matched” folder in one click') }}</li>
             <li>{{ t('Remove from results / delete to the {trash}', { trash: trash() }) }}</li>
             <li>{{ t('Light and dark theme; English, French and Arabic') }}</li>
@@ -589,6 +609,68 @@
     <button [class.on]="density() === 'm'" (click)="density.set('m')"><app-icon name="gridM" [size]="16" /></button>
     <button [class.on]="density() === 'l'" (click)="density.set('l')"><app-icon name="gridL" [size]="16" /></button>
   </div>
+</ng-template>
+
+<ng-template #langSeg>
+  <div class="seg" role="group" [attr.aria-label]="t('Language')">
+    @for (x of langs; track x[0]) { <button [attr.lang]="x[0]" [class.on]="lang() === x[0]" [attr.aria-pressed]="lang() === x[0]" (click)="lang.set(x[0])">{{ x[1] }}</button> }
+  </div>
+</ng-template>
+
+<ng-template #watchState>{{ t('Reading new photos in the background: {a} of {b}', { a: num(status().watch.processed), b: num(status().watch.todo) }) }}</ng-template>
+
+<ng-template #folderBlock>
+  @for (f of folders(); track f) {
+    <div class="folder-card">
+      <span class="folder-ico"><app-icon name="folder" [size]="20" /></span>
+      <span class="folder-txt">
+        <strong>{{ baseName(f) }}</strong>
+        <small [title]="f"><bdi>{{ f }}</bdi></small>
+      </span>
+      <button class="icon-btn tiny" (click)="removeFolder(f)" [title]="t('Don’t search here')" [attr.aria-label]="t('Don’t search here')"><app-icon name="x" [size]="14" /></button>
+    </div>
+  }
+  <button class="folder-card unset" (click)="pickFolder()">
+    <span class="folder-ico"><app-icon name="folderPlus" [size]="20" /></span>
+    <span class="folder-txt"><strong>{{ folders().length ? t('Add another folder') : t('Choose a folder') }}</strong></span>
+  </button>
+  @if (editingPath() || !dialogsOk()) {
+    <input class="path-input" [value]="folderInput()" (input)="folderInput.set($any($event.target).value)"
+           (keydown.enter)="applyFolder()" (blur)="applyFolder()" [placeholder]="t('Type or paste a folder path')" />
+  } @else {
+    <button class="link small" (click)="editingPath.set(true)">{{ t('Or paste a folder path, then press Enter') }}</button>
+  }
+  <label class="switch">
+    <input type="checkbox" [checked]="recursive()" (change)="setOption({ recursive: $any($event.target).checked })" />
+    <span class="track"><span class="knob"></span></span>
+    {{ t('Include subfolders') }}
+  </label>
+  <label class="switch">
+    <input type="checkbox" [checked]="videos()" (change)="setOption({ videos: $any($event.target).checked })" />
+    <span class="track"><span class="knob"></span></span>
+    {{ t('Search in videos too (slower)') }}
+  </label>
+</ng-template>
+
+<ng-template #updatesCard>
+  <section class="about-card">
+    <h3><app-icon name="download" [size]="18" /> {{ t('Updates') }}</h3>
+    @if (status().update.available) {
+      <p><b>{{ t('Version {v} is available', { v: status().update.available! }) }}</b></p>
+      <a class="btn primary about-btn" [href]="status().update.url" target="_blank" rel="noopener noreferrer"><app-icon name="external" [size]="16" /> {{ t('See and download') }}</a>
+    } @else {
+      <button class="btn about-btn" (click)="checkUpdate()" [disabled]="checkingUpdate()">
+        @if (checkingUpdate()) { <span class="spinner"></span> } {{ t('Check now') }}
+      </button>
+      @if (updateMsg()) { <p role="status">{{ t(updateMsg()) }}</p> }
+    }
+    <label class="switch">
+      <input type="checkbox" [checked]="status().update.auto === true" (change)="setAutoUpdate($any($event.target).checked)" />
+      <span class="track"><span class="knob"></span></span>
+      {{ t('Check once a day') }}
+    </label>
+    <p class="about-small">{{ t('The app only asks GitHub for the latest version number. Like any website, GitHub sees your internet address. No photo, face or name is sent.') }}</p>
+  </section>
 </ng-template>
 
 <ng-template #albumActions let-list>
@@ -705,6 +787,64 @@
       </div>
     }
     <div class="viewer-hint">{{ page() === 'search' ? t('← → browse · F favorite · Del delete · R remove · Esc close') : t('← → browse · F favorite · Del delete · Esc close') }}</div>
+  </div>
+}
+
+<!-- ============================================================ WELCOME (first launch) -->
+@if (welcome(); as step) {
+  <div class="welcome-screen" role="dialog" aria-modal="true" [attr.aria-label]="t('Welcome to Face Search')">
+    <div class="welcome-card">
+      <header>
+        <img src="icon.svg" alt="" width="52" height="52" />
+        <div><h2>{{ t('Welcome to Face Search') }}</h2><p>{{ t('Three steps to find every photo of someone.') }}</p></div>
+        <ng-container *ngTemplateOutlet="langSeg" />
+      </header>
+      <ol class="welcome-steps">
+        @for (x of ['Add the face', 'Pick the folder', 'Search & review']; track x; let i = $index) {
+          <li [class.on]="step === i + 1" [class.done]="step > i + 1" [attr.aria-current]="step === i + 1 ? 'step' : null">
+            <span class="num">@if (step > i + 1) { <app-icon name="check" [size]="13" [stroke]="3" /> } @else { {{ i + 1 }} }</span>{{ t(x) }}
+          </li>
+        }
+      </ol>
+      <div class="welcome-body">
+        @if (step === 1) {
+          <h3>{{ t('Who are you looking for?') }}</h3>
+          <p>{{ t('Choose a clear photo of the face: front view, good light. You can also drop it here.') }}</p>
+          @if (groups()[0]?.refs?.length) {
+            <div class="faces">
+              @for (r of shownRefs(groups()[0]); track r.id) {
+                <div class="face" [title]="r.name"><img [src]="api.refFaceUrl(r.id)" alt="" />
+                  <button class="face-x" (click)="removeRef(r.id)" [attr.aria-label]="t('Remove')"><app-icon name="x" [size]="11" [stroke]="3" /></button></div>
+              }
+            </div>
+          }
+          <div class="welcome-choices">
+            <button (click)="addFrom('device')" [disabled]="addingRef()">
+              @if (addingRef()) { <span class="spinner"></span> } @else { <app-icon name="upload" [size]="22" /> }
+              <b>{{ t('Import from device') }}</b><small>{{ t('Photos on this computer') }}</small></button>
+            <button (click)="addFrom('camera')" [disabled]="addingRef()"><app-icon name="camera" [size]="22" /><b>{{ t('Take a photo') }}</b><small>{{ t('Use your camera') }}</small></button>
+          </div>
+        } @else if (step === 2) {
+          <h3>{{ t('Where should I look?') }}</h3>
+          <p>{{ t('Choose the folder with your photos. They are only read: nothing is moved or changed.') }}</p>
+          <ng-container *ngTemplateOutlet="folderBlock" />
+        } @else {
+          <h3>{{ t('Everything is ready') }}</h3>
+          <p>{{ t('The first search reads all your photos, so it can take a few minutes. The next ones are much faster.') }}</p>
+          <div class="faces">@for (r of (groups()[0]?.refs ?? []).slice(0, 6); track r.id) { <div class="face"><img [src]="api.refFaceUrl(r.id)" alt="" /></div> }</div>
+          <p class="welcome-folders">@for (f of folders(); track f) { <span class="chip" [title]="f"><app-icon name="folder" [size]="15" /> <bdi>{{ baseName(f) }}</bdi></span> }</p>
+        }
+      </div>
+      <div class="privacy"><app-icon name="shield" [size]="16" /> {{ t('100% private — your photos never leave this computer.') }}</div>
+      <footer>
+        <button class="link" (click)="closeWelcome()">{{ t('Skip') }}</button>
+        <span class="spacer"></span>
+        @if (step > 1) { <button class="btn" (click)="welcome.set(step === 3 ? 2 : 1)">{{ t('Back') }}</button> }
+        @if (step === 1) { <button class="btn primary" (click)="welcome.set(2)" [disabled]="!facesReady() || addingRef()">{{ t('Continue') }}</button> }
+        @else if (step === 2) { <button class="btn primary" (click)="welcome.set(3)" [disabled]="!folders().length">{{ t('Continue') }}</button> }
+        @else { <button class="btn primary" (click)="closeWelcome(true)" [disabled]="!!searchBlocker()"><app-icon name="search" [size]="16" /> {{ t('Search photos') }}</button> }
+      </footer>
+    </div>
   </div>
 }
 
