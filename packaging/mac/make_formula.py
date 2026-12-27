@@ -12,7 +12,6 @@ class Facesearch < Formula
   license "MIT"
 
 {urls}
-  depends_on :macos
   depends_on macos: :sequoia
 
   def install

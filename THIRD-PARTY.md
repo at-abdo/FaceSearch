@@ -1,8 +1,8 @@
 # Other people's work used in Face Search
 
 The code in this repository is under the [MIT licence](LICENSE), except the two model files below.
-The Windows downloads also contain these projects, each under its own licence.
-Their full licence texts are in the app folder, under `app\python`.
+The Windows and Mac downloads also contain these projects, each under its own licence.
+Their full licence texts are in the app folder, under `app\python` (on Mac: `Face Search.app/Contents/Resources/python`).
 
 | Project | Used for | Licence |
 |---|---|---|
@@ -19,7 +19,7 @@ Their full licence texts are in the app folder, under `app\python`.
 | [Angular](https://angular.dev) | Interface | MIT |
 | [RxJS](https://rxjs.dev) | Interface | Apache 2.0 |
 
-**If you redistribute the Windows downloads:** they contain x265, which is under the GPL.
+**If you redistribute the Windows or Mac downloads:** they contain x265, which is under the GPL.
 Its conditions apply to that library's files. Without `pillow-heif`, the app works and
 no longer contains it, but it can't open `.heic` photos.
 

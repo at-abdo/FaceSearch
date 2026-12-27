@@ -44,6 +44,7 @@ jobs:
         run: '"build/mac/Face Search.app/Contents/Resources/python/bin/python3" -B -m unittest discover -s tests -v'
 
       - name: Use the app
+        if: success() || failure()
         run: |
           APP="$PWD/build/mac/Face Search.app"
           "$APP/Contents/Resources/python/bin/python3" -B packaging/mac/check_mac.py "$APP/Contents/MacOS/Face Search" "$APP" tests/photos build/pictures/app
