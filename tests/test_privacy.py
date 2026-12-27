@@ -18,7 +18,7 @@ import report
 class Base(unittest.TestCase):
     def setUp(self):
         self.data = common.folder("data")
-        env = mock.patch.dict(os.environ, {k: self.data for k in ("LOCALAPPDATA", "XDG_DATA_HOME")})
+        env = mock.patch.dict(os.environ, {k: self.data for k in ("LOCALAPPDATA", "XDG_DATA_HOME", "HOME")})
         env.start()
         self.addCleanup(env.stop)
         self.app = F.FaceSearchApp()

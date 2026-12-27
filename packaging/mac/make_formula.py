@@ -14,6 +14,10 @@ class Facesearch < Formula
 {urls}
   depends_on macos: :sequoia
 
+  # the app stays exactly as it was built and tested
+  skip_clean "Face Search.app"
+  preserve_rpath
+
   def install
     # Homebrew may already have entered the only folder of the zip: "Face Search.app"
     (prefix/"Face Search.app").install Dir[File.directory?("Contents") ? "*" : "Face Search.app/*"]

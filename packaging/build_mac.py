@@ -1,5 +1,6 @@
 """Builds dist/FaceSearch-mac-<AppleSilicon|Intel>-<version>.zip, with "Face Search.app" inside. Runs on a Mac only
 (GitHub does it for every release: .github/workflows/mac.yml). The interface must be built first."""
+import glob
 import hashlib
 import os
 import platform
@@ -94,6 +95,11 @@ def main():
             **{f"NS{x}UsageDescription": why for x in ("DesktopFolder", "DocumentsFolder", "DownloadsFolder",
                                                        "RemovableVolumes", "NetworkVolumes")}}, f)
 
+    # Homebrew changes the name inside each library, which breaks the signature, unless it starts with "@rpath"
+    # (see preserve_rpath in make_formula.py). It also deletes the lists written by pip.
+    for path in glob.glob(os.path.join(std, "site-packages", "*.dist-info", "*")):
+        if os.path.basename(path) in ("RECORD", "INSTALLER", "REQUESTED", "direct_url.json"):
+            os.remove(path)
     # Apple Silicon only runs signed programs. "-" is a free signature without a name: Macs still ask before opening.
     bundle = os.path.dirname(contents)
     for folder, _, files in os.walk(os.path.join(res, "python")):
@@ -104,6 +110,10 @@ def main():
             with open(p, "rb") as f:
                 magic = f.read(4)
             if magic in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"):
+                name = subprocess.run(["otool", "-D", p], check=True, capture_output=True, text=True).stdout.splitlines()[1:]
+                if name and not name[-1].startswith("@rpath/"):
+                    subprocess.run(["install_name_tool", "-id", "@rpath/" + os.path.basename(name[-1]), p],
+                                   check=True, capture_output=True)
                 subprocess.run(["codesign", "--force", "--sign", "-", p], check=True, capture_output=True)
     run("codesign", "--force", "--sign", "-", bundle)
     run("codesign", "--verify", "--deep", "--strict", bundle)

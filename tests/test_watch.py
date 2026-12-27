@@ -15,7 +15,7 @@ import watch
 
 class Watching(unittest.TestCase):
     def setUp(self):
-        self.env = mock.patch.dict(os.environ, {k: common.folder("data") for k in ("LOCALAPPDATA", "XDG_DATA_HOME")})
+        self.env = mock.patch.dict(os.environ, {k: common.folder("data") for k in ("LOCALAPPDATA", "XDG_DATA_HOME", "HOME")})
         self.env.start()
         self.addCleanup(self.env.stop)
         self.dir = common.folder("watched")
@@ -89,7 +89,7 @@ class Watching(unittest.TestCase):
 class FirstLaunch(unittest.TestCase):
     def test_welcome_is_for_new_users_only(self):
         data = common.folder("data")
-        with mock.patch.dict(os.environ, {"LOCALAPPDATA": data, "XDG_DATA_HOME": data}):
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": data, "XDG_DATA_HOME": data, "HOME": data}):
             app = F.FaceSearchApp()
             self.assertFalse(app.welcomed)
             app.updates.set_auto(False)                             # saving something else doesn't count
