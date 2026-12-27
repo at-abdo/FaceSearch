@@ -5,6 +5,7 @@ import hashlib
 import os
 import platform
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -26,6 +27,7 @@ PYTHON = {"arm64": ("aarch64", "31560ea435133f1f81691492e56a84471e618ce242a835eb
           "x86_64": ("x86_64", "9e108fdb39f20ebcd1e618c3ece8d34e9b98731429e5f81729c867e94604b191")}
 MODULES = ("face_search.py", "engine.py", "analysis.py", "report.py", "updates.py", "watch.py", "mac_integration.py")
 KIND = {"arm64": "AppleSilicon", "x86_64": "Intel"}
+OLDEST = "15.0"                                        # the oldest macOS that can open the app
 
 
 def run(*args):
@@ -79,7 +81,7 @@ def main():
     # compiled once here: nothing is written inside the signed app later
     run(py, "-m", "compileall", "-q", "--invalidation-mode", "unchecked-hash", app, std)
 
-    run("clang", "-O2", "-Wall", "-Werror", "-arch", arch, "-mmacosx-version-min=15.0",
+    run("clang", "-O2", "-Wall", "-Werror", "-arch", arch, "-mmacosx-version-min=" + OLDEST,
         "-o", os.path.join(contents, "MacOS", "Face Search"), os.path.join(MAC, "launcher.c"))
     with Image.open(os.path.join(MAC, "icon.png")) as icon:
         icon.save(os.path.join(res, "icon.icns"))
@@ -89,7 +91,7 @@ def main():
             "CFBundleName": "Face Search", "CFBundleDisplayName": "Face Search", "CFBundleExecutable": "Face Search",
             "CFBundleIdentifier": "io.github.at-abdo.facesearch", "CFBundlePackageType": "APPL", "CFBundleIconFile": "icon",
             "CFBundleShortVersionString": VERSION, "CFBundleVersion": VERSION, "CFBundleInfoDictionaryVersion": "6.0",
-            "LSMinimumSystemVersion": "15.0", "LSApplicationCategoryType": "public.app-category.photography",
+            "LSMinimumSystemVersion": OLDEST, "LSApplicationCategoryType": "public.app-category.photography",
             "LSUIElement": True,                       # its window belongs to the browser: no second icon in the Dock
             "NSHumanReadableCopyright": "© 2026 AT-ABDO. MIT licence.",
             **{f"NS{x}UsageDescription": why for x in ("DesktopFolder", "DocumentsFolder", "DownloadsFolder",
@@ -102,6 +104,7 @@ def main():
             os.remove(path)
     # Apple Silicon only runs signed programs. "-" is a free signature without a name: Macs still ask before opening.
     bundle = os.path.dirname(contents)
+    checked, too_new = 0, []
     for folder, _, files in os.walk(os.path.join(res, "python")):
         for fn in files:
             p = os.path.join(folder, fn)
@@ -110,11 +113,19 @@ def main():
             with open(p, "rb") as f:
                 magic = f.read(4)
             if magic in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"):
+                info = subprocess.run(["otool", "-l", p], check=True, capture_output=True, text=True).stdout
+                needs = re.findall(r"^\s*minos (\d+)\.(\d+)", info, re.M)     # absent in files for macOS 10.13 and older
+                checked += 1
+                if any((int(a), int(b)) > tuple(map(int, OLDEST.split("."))) for a, b in needs):
+                    too_new.append(f"{fn} {needs}")
                 name = subprocess.run(["otool", "-D", p], check=True, capture_output=True, text=True).stdout.splitlines()[1:]
                 if name and not name[-1].startswith("@rpath/"):
                     subprocess.run(["install_name_tool", "-id", "@rpath/" + os.path.basename(name[-1]), p],
                                    check=True, capture_output=True)
                 subprocess.run(["codesign", "--force", "--sign", "-", p], check=True, capture_output=True)
+    if too_new or not checked:
+        raise SystemExit(f"These files need a macOS newer than {OLDEST}: {too_new or 'no library found'}")
+    print(f"{checked} libraries and programs work from macOS {OLDEST}")
     run("codesign", "--force", "--sign", "-", bundle)
     run("codesign", "--verify", "--deep", "--strict", bundle)
 

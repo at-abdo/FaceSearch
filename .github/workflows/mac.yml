@@ -13,7 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, macos-26]      # Apple Silicon, Intel, and the newer macOS (only checked)
+        # Apple Silicon, then Intel. GitHub often has no free macos-15 with Apple Silicon: build_mac.py checks that
+        # what is built on macos-26 also opens on macOS 15.
+        os: [macos-26, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -60,7 +62,6 @@ jobs:
           name: pictures-${{ matrix.os }}
           path: build/pictures
       - uses: actions/upload-artifact@v4
-        if: matrix.os != 'macos-26'
         with:
           name: FaceSearch-${{ matrix.os }}
           path: dist/FaceSearch-mac-*.zip
