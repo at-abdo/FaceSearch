@@ -8,6 +8,7 @@
 | `engine.py` | Face detection/recognition (OpenCV YuNet + SFace), videos, dates, cache, copy, Recycle Bin |
 | `analysis.py` | Matching several people, grouping faces, duplicates, ZIP/PDF export |
 | `updates.py` | "New version available" notice (asks GitHub only if the user agreed) |
+| `report.py` | "Report a problem": keeps the last errors, without anything personal, and writes the report |
 | `watch.py` | Reads new photos in the background while the app is open |
 | `win_integration.py` | Windows Start menu / Desktop shortcuts + Settings › Apps entry (portable version) |
 | `frontend/` | Interface (Angular) |
@@ -57,6 +58,11 @@ Grouping everyone put 0.7% of the grouped faces with the wrong person, and misse
 These are press photos, mostly of adults facing the camera, and the face model may have seen some of these people during its training. Expect more mistakes with children, close relatives, profiles, and photos taken many years apart.
 
 The numbers behind these results are `MORE_REFS`, `EDGE`, `ASK` and `ASK_ONE` in `analysis.py`. Measure again before you change them.
+
+## When you store something new
+
+- **Face data** (pictures of faces, numbers that describe them, names): delete it in `erase_faces()` in `face_search.py`, show it on the Privacy page, and add it to `tests/test_privacy.py`.
+- **Errors:** unexpected ones are saved for "Report a problem" after `clean()` in `report.py` removes paths, file names and quoted text. Don't put a person's name in an error message without quotes.
 
 ## Build the exe / installer after changing the code
 

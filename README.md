@@ -26,6 +26,7 @@ Free · Works offline · English, Français, العربية
 - **Videos and iPhone photos:** see the moments when the person appears. `.heic` photos work too.
 - **Duplicates:** find identical photos and smaller copies, such as those from WhatsApp.
 - **Albums:** favorites, categories, slideshow, and export to ZIP or PDF.
+- **Your data, your choice:** a Privacy page shows what is stored, with one button to erase all face data.
 - **Safe delete:** deleted photos go to the Recycle Bin, so you can restore them.
 
 | People | Duplicates |
@@ -55,6 +56,8 @@ Get the files from the [latest release](https://github.com/at-abdo/FaceSearch/re
 - The app can tell you when a new version is out. It asks you first, then checks GitHub for the version number once a day. Like any website, GitHub sees your internet address.
 - On Linux, the first start downloads the libraries the app needs.
 - Search data is kept in a small hidden file inside each folder you search (`.facesearch_cache.npz`). Saved people, your answers about faces, recent faces and favorites are in `%LOCALAPPDATA%\FaceSearch` on Windows and `~/.local/share/facesearch` on Linux.
+- To delete all of it except your favorites and settings, open **Settings › Privacy** and choose **Erase all face data**. Do this before you uninstall, because uninstalling doesn't remove the hidden files in your photo folders.
+- **Report a problem** prepares a text without photos, names or folders. The app never sends it: you read it, copy it, and choose who gets it.
 
 Face recognition makes mistakes. Check the results before you delete or share anything, and respect the privacy of the people in your photos.
 

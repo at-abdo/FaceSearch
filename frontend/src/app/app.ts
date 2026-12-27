@@ -3,14 +3,16 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Api, Category, Found, Group, Item, Library, Options, People, Person, Photo, Question, Questions, RecentFace, Sel, Status, Update } from './api';
 import { DupsPage } from './dups-page';
 import { PeoplePage } from './people-page';
+import { PrivacyPage } from './privacy-page';
+import { ReportDialog } from './report-dialog';
 import { Slideshow } from './slideshow';
 import { Icon } from './icon';
 import { Lang, locale, translate } from './i18n';
 
 type Density = 's' | 'm' | 'l';
 type Theme = 'auto' | 'light' | 'dark';
-export type Page = 'search' | 'people' | 'favorites' | 'categories' | 'duplicates' | 'settings' | 'about';
-const PAGES: Page[] = ['search', 'people', 'favorites', 'categories', 'duplicates', 'settings', 'about'];
+export type Page = 'search' | 'people' | 'favorites' | 'categories' | 'duplicates' | 'settings' | 'privacy' | 'about';
+const PAGES: Page[] = ['search', 'people', 'favorites', 'categories', 'duplicates', 'settings', 'privacy', 'about'];
 type Sort = 'score' | 'new' | 'old';
 
 /** The "type a name" dialog is shared by categories and people. */
@@ -57,7 +59,7 @@ function save(key: string, value: unknown) {
 
 @Component({
   selector: 'app-root',
-  imports: [Icon, NgTemplateOutlet, PeoplePage, DupsPage, Slideshow],
+  imports: [Icon, NgTemplateOutlet, PeoplePage, DupsPage, PrivacyPage, ReportDialog, Slideshow],
   templateUrl: './app.html',
   host: {
     '(window:keydown)': 'onKey($event)',
@@ -141,6 +143,12 @@ export class App implements OnInit, OnDestroy {
   readonly exportMenu = signal(false);
   readonly videoFailed = signal(false);
   readonly catDelete = signal<Category | null>(null);
+  readonly reportOpen = signal(false);
+  /** "Erase all face data": the question, the work, how many times it was done, and what may be left */
+  readonly eraseAsk = signal(false);
+  readonly erasing = signal(false);
+  readonly erased = signal(0);
+  readonly eraseLeft = signal<string[]>([]);
   /** search group whose + menu is open */
   readonly addMenu = signal<string | null>(null);
   /** search group that new faces go to */
@@ -274,23 +282,27 @@ export class App implements OnInit, OnDestroy {
   async ngOnInit() {
     this.readHash();
     try {
-      const s = await this.api.state();
-      this.groups.set(s.groups);
-      this.saved.set(s.saved);
-      this.folders.set(s.folders);
-      this.recursive.set(s.recursive);
-      this.videos.set(s.videos);
-      this.trashName.set(s.trashName);
-      this.dialogsOk.set(s.dialogs);
-      this.appVersion.set(s.appVersion);
-      this.status.set(s);
-      if (!s.welcomed) this.welcome.set(1);
-      await this.loadLibrary();
-      if (s.phase !== 'idle') await this.fetchResults();
+      await this.loadState();
     } catch (e) {
       this.connected.set(false);
     }
     this.schedule(300);
+  }
+
+  private async loadState() {
+    const s = await this.api.state();
+    this.groups.set(s.groups);
+    this.saved.set(s.saved);
+    this.folders.set(s.folders);
+    this.recursive.set(s.recursive);
+    this.videos.set(s.videos);
+    this.trashName.set(s.trashName);
+    this.dialogsOk.set(s.dialogs);
+    this.appVersion.set(s.appVersion);
+    this.status.set(s);
+    if (!s.welcomed) this.welcome.set(1);
+    await this.loadLibrary();
+    if (s.phase !== 'idle') await this.fetchResults();
   }
 
   ngOnDestroy() {
@@ -747,7 +759,9 @@ export class App implements OnInit, OnDestroy {
     this.toasts.update((ts) => ts.filter((t) => t.id !== id));
   }
   fail(e: unknown) {
-    this.toast('err', e instanceof Error ? this.t(e.message) : this.t('Something went wrong'), undefined, 7000);
+    const text = e instanceof Error ? e.message : 'Something went wrong';
+    this.toast('err', this.t(text), text.startsWith('Unexpected error')
+      ? { label: this.t('Report a problem'), run: () => this.reportOpen.set(true) } : undefined, 9000);
   }
 
   // ---------------------------------------------------------------- step 1: faces
@@ -1044,6 +1058,29 @@ export class App implements OnInit, OnDestroy {
     this.api.setOptions(o).catch((e) => this.fail(e));
   }
 
+  // ---------------------------------------------------------------- privacy
+  async eraseFaces() {
+    if (this.erasing()) return;
+    this.erasing.set(true);
+    try {
+      const { left } = await this.api.eraseFaces();
+      this.eraseLeft.set(left);
+      this.items.set([]);
+      this.excluded.set(new Set());
+      this.selected.set(new Set());
+      this.recentList.set([]);
+      await this.loadState();
+      this.applyPeople(await this.api.people());
+      this.erased.update((n) => n + 1);
+      if (!left.length) this.toast('ok', this.t('All face data is erased.'), undefined, 7000);
+    } catch (e) {
+      this.fail(e);
+    } finally {
+      this.erasing.set(false);
+      this.eraseAsk.set(false);
+    }
+  }
+
   // ---------------------------------------------------------------- welcome screen
   closeWelcome(search = false) {
     this.welcome.set(null);
@@ -1306,7 +1343,11 @@ export class App implements OnInit, OnDestroy {
       if (ev.key === 'Escape') this.recentOpen.set(false);
       return;
     }
-    if (this.welcome()) return;
+    if (this.welcome() || this.reportOpen()) return;
+    if (this.eraseAsk()) {
+      if (ev.key === 'Escape' && !this.erasing()) this.eraseAsk.set(false);
+      return;
+    }
     if (this.addMenu() && ev.key === 'Escape') return this.addMenu.set(null);
     if (this.catPicker() || this.nameDialog() || this.catDelete() || this.personDelete() || this.personPicker()) {
       if (ev.key === 'Escape') {

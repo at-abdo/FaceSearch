@@ -33,6 +33,7 @@ import numpy as np
 
 import analysis as A
 import engine as E
+import report
 import updates
 import watch
 
@@ -177,6 +178,12 @@ class RecentFaces:
                 items.remove(it)
             self._save()
 
+    def erase(self):
+        """Delete everything. Returns the files that could not be deleted."""
+        with self.lock:
+            self.items = None
+            return erase_files(self.dir)
+
 
 # =================================================================== favorites & categories
 def lib_key(path):
@@ -296,6 +303,16 @@ class Library:
             c["keys"] = [k for k in c["keys"] if k not in gone]
             self._save()
 
+    def forget_faces(self):
+        """Keep the lists of photos, but not where the face is in each one."""
+        with self.lock:
+            items = self._load()["items"].values()
+            if any("box" in it or "t" in it for it in items):
+                for it in items:
+                    it.pop("box", None)
+                    it.pop("t", None)
+                self._save()
+
     def forget_paths(self, paths):
         """Photos moved to the Recycle Bin: take them out of favorites and categories."""
         gone = {lib_key(p) for p in paths}
@@ -353,6 +370,12 @@ class People:
 
     def _save(self):
         write_json(os.path.join(self.dir, "people.json"), self.data)
+
+    def erase(self):
+        """Delete everybody. Returns the files that could not be deleted."""
+        with self.lock:
+            self.data, self.feats = None, {}
+            return erase_files(self.dir)
 
     def get(self, pid):
         with self.lock:
@@ -517,6 +540,21 @@ class Answers:
         return np.stack(no) if no else None
 
 
+FACE_FILE = re.compile(r"([0-9a-f]{12}\.(npy|jpg)|(index|people)\.json|answers\.npz)(\.tmp)?")
+
+
+def erase_files(folder):
+    """Delete the app's own files of this folder for good. Returns the ones that could not be deleted."""
+    left = []
+    for name in os.listdir(folder) if os.path.isdir(folder) else ():
+        if FACE_FILE.fullmatch(name):
+            try:
+                os.remove(os.path.join(folder, name))
+            except OSError:
+                left.append(os.path.join(folder, name))
+    return left
+
+
 def write_json(file, data):
     os.makedirs(os.path.dirname(file), exist_ok=True)
     tmp = file + ".tmp"
@@ -540,6 +578,9 @@ class FaceSearchApp:
         self.settings_file = os.path.join(app_data_dir(), "settings.json")
         d = self._load_settings()
         self.folders = d["folders"]
+        self.read = d["read"]                     # every folder that may hold face data, even if no longer chosen
+        self.clean_window = d["clean_window"]     # empty the pictures kept by the window, once it is closed
+        self.problems = report.Problems(problems_file(), app_version())
         self.recursive, self.videos, self.welcomed = d["recursive"], d["videos"], d["welcomed"]
         self.updates = updates.Updates(app_version(), d["updates"], self._save_settings)
         self.watch = watch.Watcher(self, d["watch"])
@@ -570,20 +611,26 @@ class FaceSearchApp:
         try:
             with open(self.settings_file, encoding="utf-8") as f:
                 d = json.load(f)
-            return {"folders": [x for x in d.get("folders", []) if isinstance(x, str) and os.path.isdir(x)],
+            folders = [x for x in d.get("folders", []) if isinstance(x, str)]
+            read = d["read"] if isinstance(d.get("read"), list) else []
+            return {"folders": [x for x in folders if os.path.isdir(x)],
+                    "read": list(dict.fromkeys(folders + [x for x in read if isinstance(x, str)])),
+                    "clean_window": d.get("clean_window") is True,
                     "recursive": bool(d.get("recursive", True)), "videos": bool(d.get("videos", True)),
                     "watch": bool(d.get("watch", True)),
                     "welcomed": bool(d.get("welcomed", True)),      # settings of an older version: not a new user
                     "updates": d.get("updates")}
         except (OSError, ValueError, AttributeError, TypeError):
-            return {"folders": [], "recursive": True, "videos": True, "watch": True, "welcomed": False, "updates": None}
+            return {"folders": [], "recursive": True, "videos": True, "watch": True, "welcomed": False, "updates": None,
+                    "read": [], "clean_window": False}
 
     def _save_settings(self):
         try:
             with self.lock:
                 write_json(self.settings_file, {"folders": self.folders, "recursive": self.recursive,
                                                 "videos": self.videos, "watch": self.watch.on,
-                                                "welcomed": self.welcomed, "updates": self.updates.to_save()})
+                                                "welcomed": self.welcomed, "updates": self.updates.to_save(),
+                                                "read": self.read, "clean_window": self.clean_window})
         except OSError:
             pass
 
@@ -610,6 +657,8 @@ class FaceSearchApp:
         with self.lock:
             if not any(os.path.normcase(x) == os.path.normcase(d) for x in self.folders):
                 self.folders.append(d)
+            if d not in self.read:
+                self.read.append(d)
             self.known_dirs.add(d)
             self._save_settings()
             self.watch.restart()
@@ -773,6 +822,76 @@ class FaceSearchApp:
         with self.lock:
             self.undo = None
 
+    # ---------------------------------------------------------- privacy
+    def privacy(self):
+        """What is stored on this computer, for the Privacy page."""
+        size, n = 0, 0
+        with self.lock:
+            read = list(self.read)
+        for f in read:
+            try:
+                size += os.path.getsize(os.path.join(f, E.CACHE_NAME))
+                n += 1
+            except OSError:
+                pass
+        people = self.people.list()
+        lib = self.library.snapshot()
+        return {"recent": len(self.recent.list()), "people": len(people), "faces": sum(len(p["samples"]) for p in people),
+                "answers": len(self.answers.list()), "folders": n, "size": size,
+                "library": len(lib["items"]), "categories": len(lib["categories"])}
+
+    def erase_faces(self):
+        """Delete all face data for good: recent faces, saved people, answers, and what was read in the photos.
+        Photos, favorites, categories and settings stay. Returns the places where some may be left."""
+        with self.lock:
+            if self.busy:
+                raise ApiError(409, "Wait for the current search to finish, or stop it.")
+            self.watch.on = False                      # or it would read all the photos again
+            self.watch.stop.set()
+            self._save_settings()
+            read = list(self.read)
+        away = [f for f in read if not os.path.isdir(f)]              # a USB disk, a folder that was moved...
+        files = [p for f in read for p in E.find_caches(f)]
+        with self.index_lock, self.lock:               # the watcher has finished saving
+            if self.busy:
+                raise ApiError(409, "Wait for the current search to finish, or stop it.")
+            left = self.recent.erase() + self.people.erase()
+            with self.answers.lock:
+                self.answers.items = None              # its file was in the folder of the people
+            self.library.forget_faces()
+            for p in dict.fromkeys(files + [os.path.join(f, E.CACHE_NAME) for f in read]):
+                try:
+                    os.remove(p)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    left.append(p)
+            self.groups, self.cleared = [self._new_group("with")], None
+            self.clusters, self.doubts, self.joined, self.skipped, self.undo = [], [], {}, set(), None
+            self.dups = []
+            self.items.clear()
+            self.thumbs.clear()
+            self.watch.known.clear()
+            self.watch.loaded.clear()
+            for job in self.jobs.values():
+                version = job["version"] + 1
+                job.clear()
+                job.update(phase="idle", version=version)
+            self.read = list(dict.fromkeys(self.folders + away + [f for f in read if any(p.startswith(f) for p in left)]))
+            self.clean_window = True
+            self._save_settings()
+            return {"left": list(dict.fromkeys(away + [os.path.dirname(p) for p in left]))}
+
+    def report(self):
+        """Text for "Report a problem". No name, photo or folder."""
+        with self.lock:
+            on = [k for k, v in self.options().items() if v and k != "welcomed"]
+            facts = [("Language", self.lang), ("Folders chosen", len(self.folders)), ("Turned on", ", ".join(on) or "nothing")]
+            for kind, job in self.jobs.items():
+                if job["phase"] != "idle":
+                    facts.append((f"Last job ({kind})", f"{job['phase']}, {job.get('total', 0)} files"))
+        return report.text(app_version(), facts, self.problems.list())
+
     # ---------------------------------------------------------- jobs (search / people / duplicates)
     def _start(self, kind, work):
         """Run one job at a time in the background. Called with the lock held."""
@@ -796,6 +915,7 @@ class FaceSearchApp:
                 with self.lock:
                     job.update(phase="done", stopped=self.stop_flag.is_set(), eta=0)
             except Exception as e:
+                self.problems.add(kind, e)
                 with self.lock:
                     job.update(phase="error", error=str(e))
             finally:
@@ -1450,6 +1570,7 @@ def make_handler(app, token, port):
             except ApiError as e:
                 self._json({"error": str(e)}, e.status)
             except Exception as e:
+                app.problems.add("/".join(x if x.isalpha() else "…" for x in path.split("/")[2:]), e)      # without the ids
                 self._json({"error": f"Unexpected error: {e}"}, 500)
 
         def _media(self, path):
@@ -1511,6 +1632,22 @@ def make_handler(app, token, port):
                                    "videos": app.videos, "heic": E.HEIC, "saved": app.people_public(), "trashName": E.TRASH_NAME, "dialogs": app.dialogs_available,
                                    "platform": sys.platform, "appVersion": app_version(), "welcomed": app.welcomed,
                                    **app.status()})
+            # --- privacy, report a problem
+            if route == ("GET", "privacy"):
+                return self._json(app.privacy())
+            if route == ("POST", "privacy") and parts[1:] == ["erase"]:
+                out = json.dumps(app.erase_faces()).encode()       # the window also forgets the pictures it kept
+                return self._send(200, out, "application/json", {"Cache-Control": "no-store", "Clear-Site-Data": '"cache"'})
+            if route == ("POST", "privacy") and parts[1:] == ["open"]:
+                os.makedirs(app_data_dir(), exist_ok=True)
+                E.open_with_system(app_data_dir())
+                return self._json({"ok": True})
+            if route == ("GET", "report"):
+                return self._json({"text": app.report()})
+            if route == ("POST", "report"):                        # an error of the interface
+                b = self._json_body()
+                app.problems.add_window(b.get("message", ""), b.get("stack", ""))
+                return self._json({"ok": True})
             if route == ("POST", "ping"):
                 return self._json({"ok": True})
 
@@ -1755,6 +1892,24 @@ def app_data_dir():
     return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "facesearch")
 
 
+def problems_file():
+    return os.path.join(app_data_dir(), "problems.json")
+
+
+def clean_window_pictures(app):
+    """After "Erase all face data": delete the pictures kept by the closed window. Tried again next time if it fails."""
+    if not app.clean_window:
+        return
+    d = os.path.join(app_data_dir(), "window", "Default", "Cache")
+    for _ in range(10):                                # the browser may take a moment to let go of its files
+        shutil.rmtree(d, ignore_errors=True)
+        if not os.path.exists(d):
+            app.clean_window = False
+            app._save_settings()
+            return
+        time.sleep(0.2)
+
+
 def find_app_browser():
     """A Chromium browser that supports --app (Edge is on every Windows 10/11 PC)."""
     if E.IS_WIN:
@@ -1879,6 +2034,7 @@ def main():
     if args.no_window:
         print("Face Search is running at:", url, flush=True)
     else:
+        clean_window_pictures(app)
         proc = open_window(url)
 
     try:
@@ -1915,14 +2071,17 @@ def main():
     app.stop_flag.set()
     app.watch.close()
     server.shutdown()
+    if not args.no_window:
+        clean_window_pictures(app)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
+    except Exception as crash:
         import traceback
         err = traceback.format_exc()
+        report.Problems(problems_file(), app_version()).add("start", crash)
         for d in (E.APP_DIR, os.environ.get("TEMP") or os.environ.get("TMPDIR") or E.APP_DIR):
             try:
                 with open(os.path.join(d, "face_search_error.log"), "w", encoding="utf-8") as f:
