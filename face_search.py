@@ -39,6 +39,7 @@ import watch
 
 MIN_SCORE = 0.20            # results below this are never sent (the UI slider starts at 0.25)
 IDLE_EXIT_SEC = 180         # no contact from the window for this long -> quit
+BYE_SEC = 20                # the window said it closed, and nothing else contacts us (another one would, every 15 s)
 WEB_DIR = next((d for d in (os.path.join(E.RES_DIR, "web"),
                             os.path.join(E.APP_DIR, "frontend", "dist", "frontend", "browser"))
                 if os.path.isfile(os.path.join(d, "index.html"))), None)
@@ -605,6 +606,7 @@ class FaceSearchApp:
         self.dialogs_available = True
         self.lang = "en"                      # language of the native dialogs
         self.last_seen = None
+        self.bye = None                       # when the window said that it is closing
 
     # ---------------------------------------------------------- settings
     def _load_settings(self):
@@ -654,6 +656,8 @@ class FaceSearchApp:
 
     def add_folder(self, d):
         d = os.path.normpath(os.path.abspath(d))
+        if E.in_photos_library(d):
+            raise ApiError(400, "Face Search can't open the library of the Photos app. Export your photos to a folder first.")
         with self.lock:
             if not any(os.path.normcase(x) == os.path.normcase(d) for x in self.folders):
                 self.folders.append(d)
@@ -1561,6 +1565,7 @@ def make_handler(app, token, port):
             if not secrets.compare_digest(self.headers.get("X-Token") or q.get("t", [""])[0], token):
                 return self._json({"error": "Not allowed."}, 403)
             app.last_seen = time.time()
+            app.bye = app.last_seen if path == "/api/bye" else None
             if self.headers.get("X-Lang"):
                 app.lang = self.headers["X-Lang"]
             try:
@@ -1648,7 +1653,7 @@ def make_handler(app, token, port):
                 b = self._json_body()
                 app.problems.add_window(b.get("message", ""), b.get("stack", ""))
                 return self._json({"ok": True})
-            if route == ("POST", "ping"):
+            if route in (("POST", "ping"), ("POST", "bye")):
                 return self._json({"ok": True})
 
             # --- reference faces
@@ -1900,10 +1905,13 @@ def clean_window_pictures(app):
     """After "Erase all face data": delete the pictures kept by the closed window. Tried again next time if it fails."""
     if not app.clean_window:
         return
-    d = os.path.join(app_data_dir(), "window", "Default", "Cache")
+    dirs = [os.path.join(app_data_dir(), "window", "Default", "Cache")]
+    if E.IS_MAC:                                       # browsers keep them here instead on a Mac
+        dirs.append(os.path.expanduser("~/Library/Caches/FaceSearch/window/Default/Cache"))
     for _ in range(10):                                # the browser may take a moment to let go of its files
-        shutil.rmtree(d, ignore_errors=True)
-        if not os.path.exists(d):
+        for d in dirs:
+            shutil.rmtree(d, ignore_errors=True)
+        if not any(os.path.exists(d) for d in dirs):
             app.clean_window = False
             app._save_settings()
             return
@@ -1922,11 +1930,11 @@ def find_app_browser():
                     return os.path.join(root, rel)
         return None
     if E.IS_MAC:
-        for p in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-                  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-                  "/Applications/Chromium.app/Contents/MacOS/Chromium"):
-            if os.path.isfile(p):
-                return p
+        for name in ("Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium"):
+            for folder in ("/Applications", os.path.expanduser("~/Applications")):
+                p = f"{folder}/{name}.app/Contents/MacOS/{name}"
+                if os.path.isfile(p):
+                    return p
         return None
     for name in ("microsoft-edge", "microsoft-edge-stable", "google-chrome", "google-chrome-stable",
                  "chromium", "chromium-browser", "brave-browser"):
@@ -1955,6 +1963,9 @@ def open_window(url):
 
 # =================================================================== main
 def run_dialog(root, kind, kw):
+    if E.IS_MAC:
+        import mac_integration
+        return mac_integration.dialog(kind, kw.get("title") or "", kw.get("name", ""), kw.get("ext", ""))
     from tkinter import filedialog
     # An invisible, topmost owner window makes the dialog open in front of the app window.
     root.attributes("-alpha", 0.0)
@@ -1989,6 +2000,7 @@ def main():
     ap.add_argument("--port", type=int, default=None)
     ap.add_argument("--token", default=None)
     ap.add_argument("--uninstall", action="store_true", help="remove shortcuts and the Settings > Apps entry")
+    ap.add_argument("--version", action="version", version="Face Search " + app_version())
     args = ap.parse_args()
 
     if E.IS_WIN:
@@ -1998,6 +2010,14 @@ def main():
             return
         # Start menu / Desktop shortcuts + Settings > Apps entry (portable folder only)
         threading.Thread(target=win_integration.ensure_installed, args=(E.APP_DIR,), daemon=True).start()
+
+    if E.IS_MAC:
+        import mac_integration
+        if args.uninstall:
+            mac_integration.uninstall(app_data_dir())
+            print("Removed from your Applications folder. To remove the app itself, run:  brew uninstall facesearch")
+            return
+        threading.Thread(target=mac_integration.ensure_installed, args=(E.APP_DIR, app_data_dir()), daemon=True).start()
 
     app = FaceSearchApp()
     app.updates.start_if_due()
@@ -2021,13 +2041,15 @@ def main():
 
     # Native file/folder dialogs need the main thread (Tk). Without a display they're disabled
     # and the UI lets people type the folder path / drop photos instead.
-    try:
-        import tkinter as tk
-        root = tk.Tk()
-        root.withdraw()
-    except Exception:
-        root = None
-        app.dialogs_available = False
+    # On a Mac, they are the system's own (mac_integration.py).
+    root = None
+    if not E.IS_MAC:
+        try:
+            import tkinter as tk
+            root = tk.Tk()
+            root.withdraw()
+        except Exception:
+            app.dialogs_available = False
 
     started = time.time()
     proc = None
@@ -2063,6 +2085,9 @@ def main():
                 if now - started > 8:
                     break
                 proc = None
+            # A tab, or a Mac (closing the window doesn't quit the browser there): the page tells us.
+            if app.bye and (proc is None or E.IS_MAC) and now - app.bye > BYE_SEC:
+                break
             idle_since = app.last_seen or started
             if now - idle_since > IDLE_EXIT_SEC:
                 break
@@ -2071,6 +2096,12 @@ def main():
     app.stop_flag.set()
     app.watch.close()
     server.shutdown()
+    if E.IS_MAC and proc is not None and proc.poll() is None:      # our own copy of the browser, now without a window
+        proc.terminate()
+        try:
+            proc.wait(5)
+        except subprocess.TimeoutExpired:
+            pass
     if not args.no_window:
         clean_window_pictures(app)
 
@@ -2082,7 +2113,7 @@ if __name__ == "__main__":
         import traceback
         err = traceback.format_exc()
         report.Problems(problems_file(), app_version()).add("start", crash)
-        for d in (E.APP_DIR, os.environ.get("TEMP") or os.environ.get("TMPDIR") or E.APP_DIR):
+        for d in (app_data_dir() if E.IS_MAC else E.APP_DIR, os.environ.get("TEMP") or os.environ.get("TMPDIR") or E.APP_DIR):
             try:
                 with open(os.path.join(d, "face_search_error.log"), "w", encoding="utf-8") as f:
                     f.write(err)
@@ -2092,6 +2123,10 @@ if __name__ == "__main__":
         if sys.stdout:
             print(err)
         try:
+            if E.IS_MAC:
+                import mac_integration
+                mac_integration.show_error("Face Search - error", err[-1500:])
+                sys.exit(1)
             import tkinter as tk
             from tkinter import messagebox
             r = tk.Tk()

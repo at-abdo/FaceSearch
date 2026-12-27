@@ -246,6 +246,8 @@ export class Api {
   openData() { return this.req<{ ok: boolean }>('POST', 'privacy/open'); }
   report() { return this.req<{ text: string }>('GET', 'report'); }
   windowError(message: string, stack: string) { return this.req<{ ok: boolean }>('POST', 'report', { message, stack }); }
+  /** the window is closing (sent even while the page goes away) */
+  bye() { navigator.sendBeacon(`/api/bye?t=${this.token}`); }
   ping() { return this.req<{ ok: boolean }>('POST', 'ping'); }
 
   pickRefs(g: string) { return this.req<RefsResult>('POST', `refs/pick?g=${g}`); }

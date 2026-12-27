@@ -101,12 +101,14 @@ class FirstLaunch(unittest.TestCase):
 
 
 class Packages(unittest.TestCase):
-    def test_every_module_is_in_the_windows_and_linux_packages(self):
+    def test_every_module_is_in_the_packages(self):
         mods = {n for n in os.listdir(common.ROOT) if n.endswith(".py")}
-        for script in ("build.bat", os.path.join("packaging", "build_linux.py")):
+        only = {"build.bat": {"mac_integration.py"}, "build_linux.py": {"mac_integration.py", "win_integration.py"},
+                "build_mac.py": {"win_integration.py"}}         # modules of the other systems
+        for script in ("build.bat", os.path.join("packaging", "build_linux.py"), os.path.join("packaging", "build_mac.py")):
             with open(os.path.join(common.ROOT, script), encoding="utf-8", errors="replace") as f:
                 have = set(re.findall(r"\w+\.py\b", f.read()))
-            need = mods - ({"win_integration.py"} if "linux" in script else set())
+            need = mods - only[os.path.basename(script)]
             self.assertEqual(need - have, set(), script)
 
 

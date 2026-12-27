@@ -408,7 +408,9 @@ const FR: Record<string, string> = {
   'Report copied. Paste it in the page that opens.': 'Rapport copié. Collez-le dans la page qui s’ouvre.',
   'Report copied. Paste it in a message.': 'Rapport copié. Collez-le dans un message.',
   'The report could not be copied. Select the text and copy it yourself.': 'Le rapport n’a pas pu être copié. Sélectionnez le texte et copiez-le vous-même.',
+  'Camera access was refused. Click “Allow” when the window asks, and check that your browser can use the camera (System Settings › Privacy & Security › Camera).': 'L’accès à la caméra a été refusé. Cliquez sur « Autoriser » quand la fenêtre le demande, et vérifiez que votre navigateur peut utiliser la caméra (Réglages Système › Confidentialité et sécurité › Caméra).',
   // messages from the app's engine
+  "Face Search can't open the library of the Photos app. Export your photos to a folder first.": 'Face Search ne peut pas ouvrir la photothèque de l’app Photos. Exportez d’abord vos photos dans un dossier.',
   'A search is already running.': 'Une recherche est déjà en cours.',
   'A category with this name already exists.': 'Une catégorie avec ce nom existe déjà.',
   'Give the category a name.': 'Donnez un nom à la catégorie.',

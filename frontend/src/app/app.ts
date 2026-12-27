@@ -69,6 +69,7 @@ function save(key: string, value: unknown) {
     '(document:click)': 'addMenu.set(null); exportMenu.set(false)',
     '(window:resize)': 'addMenu.set(null)',
     '(window:hashchange)': 'readHash()',
+    '(window:pagehide)': 'api.bye()',
   },
 })
 export class App implements OnInit, OnDestroy {
@@ -89,6 +90,7 @@ export class App implements OnInit, OnDestroy {
   // ---------------------------------------------------------------- server state
   readonly lib = signal<Library>({ items: {}, favorites: [], categories: [] });
   readonly appVersion = signal('');
+  readonly mac = signal(false);
   /** people of the current search */
   readonly groups = signal<Group[]>([]);
   /** people saved by name */
@@ -299,6 +301,7 @@ export class App implements OnInit, OnDestroy {
     this.trashName.set(s.trashName);
     this.dialogsOk.set(s.dialogs);
     this.appVersion.set(s.appVersion);
+    this.mac.set(s.platform === 'darwin');
     this.status.set(s);
     if (!s.welcomed) this.welcome.set(1);
     await this.loadLibrary();
@@ -874,7 +877,8 @@ export class App implements OnInit, OnDestroy {
       const name = (e as DOMException)?.name;
       const error =
         name === 'NotAllowedError' || name === 'SecurityError'
-          ? this.t('Camera access was refused. Click “Allow” when the window asks, and check that Windows lets apps use the camera (Settings › Privacy › Camera).')
+          ? this.mac() ? this.t('Camera access was refused. Click “Allow” when the window asks, and check that your browser can use the camera (System Settings › Privacy & Security › Camera).')
+          : this.t('Camera access was refused. Click “Allow” when the window asks, and check that Windows lets apps use the camera (Settings › Privacy › Camera).')
           : name === 'NotFoundError' || name === 'OverconstrainedError'
             ? this.t('No camera was found on this computer.')
             : name === 'NotReadableError'
@@ -1364,13 +1368,14 @@ export class App implements OnInit, OnDestroy {
       if (ev.key === 'Enter') this.confirmDelete();
       return;
     }
+    const del = ev.key === 'Delete' || (this.mac() && ev.key === 'Backspace'); // the ⌫ key of a Mac
     const cur = this.current();
     if (cur) {
       if (tag === 'VIDEO' && ev.key !== 'Escape') return; // the player's own keys
       if (ev.key === 'Escape') this.viewer.set(null);
       else if (ev.key === 'ArrowRight') this.step(1);
       else if (ev.key === 'ArrowLeft') this.step(-1);
-      else if (ev.key === 'Delete') this.askDelete([cur.id]);
+      else if (del) this.askDelete([cur.id]);
       else if (ev.key.toLowerCase() === 'r' && this.page() === 'search') this.remove([cur.id]);
       else if (ev.key.toLowerCase() === 'f') this.toggleFav(cur);
       else return;
@@ -1380,7 +1385,7 @@ export class App implements OnInit, OnDestroy {
     if (this.page() !== 'search') return;
     if (ev.key === 'Escape' && this.selCount()) this.clearSel();
     else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'a' && this.visible().length) this.selectAll();
-    else if (ev.key === 'Delete' && this.selCount()) this.deleteSelected();
+    else if (del && this.selCount()) this.deleteSelected();
     else return;
     ev.preventDefault();
   }
