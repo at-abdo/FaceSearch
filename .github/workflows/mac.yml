@@ -1,0 +1,68 @@
+# Builds the Mac app on real Macs (free for public projects), and uses it: tests, window, Homebrew.
+name: Mac
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Apple Silicon, then Intel. GitHub often has no free macos-15 with Apple Silicon: build_mac.py checks that
+        # what is built on macos-26 also opens on macOS 15.
+        os: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - name: Use the tag as version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: printf '%s' "${GITHUB_REF_NAME#v}" > VERSION
+
+      - name: Build
+        run: |
+          (cd frontend && npm ci --no-audit --no-fund && npx ng build)
+          pip install --quiet pillow
+          mkdir -p build
+          python packaging/build_mac.py
+
+      - name: Automatic tests, with the Python of the app
+        run: '"build/mac/Face Search.app/Contents/Resources/python/bin/python3" -B -m unittest discover -s tests -v'
+
+      - name: Use the app
+        if: success() || failure()
+        run: |
+          APP="$PWD/build/mac/Face Search.app"
+          "$APP/Contents/Resources/python/bin/python3" -B packaging/mac/check_mac.py "$APP/Contents/MacOS/Face Search" "$APP" tests/photos build/pictures/app
+
+      - name: Install with Homebrew, use it, and remove it
+        if: success() || failure()
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: bash packaging/mac/check_brew.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.os }}
+          path: build/pictures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FaceSearch-${{ matrix.os }}
+          path: dist/FaceSearch-mac-*.zip
+          compression-level: 0

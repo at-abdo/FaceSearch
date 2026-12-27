@@ -11,16 +11,20 @@
 | `report.py` | "Report a problem": keeps the last errors, without anything personal, and writes the report |
 | `watch.py` | Reads new photos in the background while the app is open |
 | `win_integration.py` | Windows Start menu / Desktop shortcuts + Settings › Apps entry (portable version) |
+| `mac_integration.py` | Mac: the system's windows to choose files, and the app in `~/Applications` after a Homebrew install |
 | `frontend/` | Interface (Angular) |
 | `models/` | The two face AI models (`.onnx`) |
 | `icon.svg`, `face_search.ico` | App icon |
 | `packaging/windows/` | `Face Search.exe` launcher source, installer script (Inno Setup), `.bat`, user guide |
 | `packaging/linux/` | Linux launcher scripts + guide |
+| `packaging/mac/`, `packaging/build_mac.py` | Mac app: launcher, icon, exact library versions, Homebrew recipe, and the checks run on real Macs |
+| `Formula/facesearch.rb` | Homebrew recipe. GitHub writes it for each release: don't edit it |
 | `build.bat` | **Builds everything** into `dist/` |
 | `VERSION` | Version number used by the build |
 | `tests/` | Automatic tests |
 | `docs/` | This page and the README pictures |
 | `.github/workflows/tests.yml` | Tests on every pull request, and before every build |
+| `.github/workflows/mac.yml` | Builds the Mac app, uses it, and installs it with Homebrew, on real Macs |
 | `.github/workflows/build.yml` | Automatic build and release on GitHub |
 
 `dist/`, `node_modules/` and other generated files are not committed (see `.gitignore`).
@@ -96,7 +100,19 @@ After you push, GitHub builds everything automatically. See `.github/workflows/b
   git push origin v1.0.1
   ```
 
-  The Setup.exe, zip and Linux package then appear under **Releases**. The tag sets the version, so you don't need to edit `VERSION` for this.
+  The Setup.exe, zip, Linux package and Mac apps then appear under **Releases**. The tag sets the version, so you don't need to edit `VERSION` for this.
+
+## Mac
+
+The Mac app can only be built on a Mac. GitHub does it, so you don't need one. On a Mac: build the interface, `pip install pillow`, then `python packaging/build_mac.py`.
+
+After a release, GitHub updates `Formula/facesearch.rb` on `main`, so `brew upgrade` finds the new version. Pull before you continue working.
+
+Sometimes GitHub has no free Mac and a "mac" job is cancelled. Nothing is published then: open the run and choose **Re-run failed jobs**.
+
+- **Why our own Homebrew recipe:** Homebrew's official list needs apps that pass Apple's Gatekeeper check, which means Apple's paid developer program ($99 a year). A recipe in this repository is free. The user has to name it in full, which is also how Homebrew asks them to trust it.
+- **The zip** has a free signature without a name ("ad hoc"). Macs block it until the user clicks **Open Anyway**. Don't tell users to turn off Gatekeeper.
+- **macOS 15 or newer**, because of OpenCV. To update a library, change its version in `packaging/mac/requirements.txt`.
 
 ## Windows security warnings
 

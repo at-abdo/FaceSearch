@@ -327,6 +327,11 @@ def load_cache(folder):
     return {}
 
 
+def in_photos_library(path):
+    """Inside the library of Apple's Photos app? Deleting or adding files there would damage it: it is never opened."""
+    return any(part.lower().endswith(".photoslibrary") for part in os.path.abspath(path).split(os.sep))
+
+
 def find_caches(folder):
     """Files with face data in this folder, and in the folders inside it (they may have been searched on their own)."""
     names = {n + end for n in (CACHE_NAME, OLD_CACHE_NAME) for end in ("", ".tmp")}
@@ -382,10 +387,13 @@ def save_cache(folder, entries):
 
 # ----------------------------------------------------------------- files
 def list_images(folder, recursive, videos=False):
+    if in_photos_library(folder):
+        return
     exts = IMAGE_EXT | VIDEO_EXT if videos else IMAGE_EXT
     if recursive:
         for root, dirs, files in os.walk(folder):
-            dirs[:] = [d for d in dirs if not os.path.exists(os.path.join(root, d, OUTPUT_MARKER))]
+            dirs[:] = [d for d in dirs if not d.lower().endswith(".photoslibrary")
+                       and not os.path.exists(os.path.join(root, d, OUTPUT_MARKER))]
             for fn in files:
                 if os.path.splitext(fn)[1].lower() in exts:
                     yield os.path.join(root, fn)

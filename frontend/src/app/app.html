@@ -592,8 +592,8 @@
             <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>{{ t('Previous / next photo') }}</dd>
             <dt><kbd>F</kbd></dt><dd>{{ t('Add to / remove from favorites') }}</dd>
             <dt><kbd>R</kbd></dt><dd>{{ t('Remove from results') }}</dd>
-            <dt><kbd>Del</kbd></dt><dd>{{ t('Delete') }}</dd>
-            <dt><kbd>Ctrl</kbd> + <kbd>A</kbd></dt><dd>{{ t('Select all results') }}</dd>
+            <dt><kbd>{{ mac() ? '⌫' : 'Del' }}</kbd></dt><dd>{{ t('Delete') }}</dd>
+            <dt><kbd>{{ mac() ? '⌘' : 'Ctrl' }}</kbd> + <kbd>A</kbd></dt><dd>{{ t('Select all results') }}</dd>
             <dt><kbd>Shift</kbd> + {{ t('click') }}</dt><dd>{{ t('Select a range') }}</dd>
             <dt><kbd>Esc</kbd></dt><dd>{{ t('Close / clear selection') }}</dd>
           </dl>

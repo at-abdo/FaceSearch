@@ -8,7 +8,7 @@
 
 [![Build](https://github.com/at-abdo/FaceSearch/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/at-abdo/FaceSearch/actions/workflows/build.yml)
 
-### [⬇ Download for Windows or Linux](https://github.com/at-abdo/FaceSearch/releases/latest)
+### [⬇ Download for Windows, Mac or Linux](https://github.com/at-abdo/FaceSearch/releases/latest)
 
 Free · Works offline · English, Français, العربية
 
@@ -27,7 +27,7 @@ Free · Works offline · English, Français, العربية
 - **Duplicates:** find identical photos and smaller copies, such as those from WhatsApp.
 - **Albums:** favorites, categories, slideshow, and export to ZIP or PDF.
 - **Your data, your choice:** a Privacy page shows what is stored, with one button to erase all face data.
-- **Safe delete:** deleted photos go to the Recycle Bin, so you can restore them.
+- **Safe delete:** deleted photos go to the Recycle Bin or the Trash, so you can restore them.
 
 | People | Duplicates |
 |---|---|
@@ -44,6 +44,28 @@ Get the files from the [latest release](https://github.com/at-abdo/FaceSearch/re
 | **Windows** | `FaceSearch-Setup-….exe` | Open it and follow the steps |
 | **Windows, no install** | `FaceSearch-portable-….zip` | Unzip, then open `Face Search.exe` |
 | **Linux** | `FaceSearch-linux-….tar.gz` | Extract it, then run `./FaceSearch/face-search.sh` ([details](packaging/linux/LISEZ-MOI%20-%20READ%20ME.txt)) |
+| **Mac** (macOS 15 or newer) | Homebrew, or `FaceSearch-mac-….zip` | See below |
+
+### Mac
+
+**With Homebrew (recommended).** If you don't have it, install it from [brew.sh](https://brew.sh). Then, in the Terminal app:
+
+```sh
+brew tap at-abdo/facesearch https://github.com/at-abdo/FaceSearch
+brew install at-abdo/facesearch/facesearch
+facesearch
+```
+
+The first start adds **Face Search** to the Applications folder of your home folder, so next time you can open it from Spotlight.
+
+- Update: `brew update`, then `brew upgrade facesearch`
+- Uninstall: `facesearch --uninstall`, then `brew uninstall facesearch`
+
+**Without Homebrew.** Download `FaceSearch-mac-AppleSilicon-….zip` (M1 or newer) or `FaceSearch-mac-Intel-….zip`, open it, and move **Face Search** to Applications.
+The app isn't notarized by Apple, so your Mac blocks it the first time: try to open it once, then go to **System Settings › Privacy & Security** and click **Open Anyway** ([Apple's instructions](https://support.apple.com/guide/mac-help/mh40616/mac)). Only do this for a file you got from this page.
+
+The app opens in its own window with Chrome, Edge or Brave. With only Safari, it opens in a tab.
+It doesn't open the library of the Photos app: export your photos to a folder first.
 
 **Windows shows a warning?** The app isn't digitally signed yet.
 
@@ -55,7 +77,7 @@ Get the files from the [latest release](https://github.com/at-abdo/FaceSearch/re
 - Everything runs on your computer. There is no account, and no photo, face or name is uploaded.
 - The app can tell you when a new version is out. It asks you first, then checks GitHub for the version number once a day. Like any website, GitHub sees your internet address.
 - On Linux, the first start downloads the libraries the app needs.
-- Search data is kept in a small hidden file inside each folder you search (`.facesearch_cache.npz`). Saved people, your answers about faces, recent faces and favorites are in `%LOCALAPPDATA%\FaceSearch` on Windows and `~/.local/share/facesearch` on Linux.
+- Search data is kept in a small hidden file inside each folder you search (`.facesearch_cache.npz`). Saved people, your answers about faces, recent faces and favorites are in `%LOCALAPPDATA%\FaceSearch` on Windows, `~/Library/Application Support/FaceSearch` on Mac, and `~/.local/share/facesearch` on Linux.
 - To delete all of it except your favorites and settings, open **Settings › Privacy** and choose **Erase all face data**. Do this before you uninstall, because uninstalling doesn't remove the hidden files in your photo folders.
 - **Report a problem** prepares a text without photos, names or folders. The app never sends it: you read it, copy it, and choose who gets it.
 

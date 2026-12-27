@@ -29,7 +29,7 @@ def like(a, seed, cos):
 
 class Questions(unittest.TestCase):
     def setUp(self):
-        self.env = mock.patch.dict(os.environ, {k: common.folder("data") for k in ("LOCALAPPDATA", "XDG_DATA_HOME")})
+        self.env = mock.patch.dict(os.environ, {k: common.folder("data") for k in ("LOCALAPPDATA", "XDG_DATA_HOME", "HOME")})
         self.env.start()
         self.addCleanup(self.env.stop)
         self.young = person(1)

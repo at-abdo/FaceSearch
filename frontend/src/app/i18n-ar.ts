@@ -410,7 +410,9 @@ export const AR: Record<string, string> = {
   'Report copied. Paste it in the page that opens.': 'نُسخ التقرير. ألصقه في الصفحة التي ستُفتح.',
   'Report copied. Paste it in a message.': 'نُسخ التقرير. ألصقه في رسالة.',
   'The report could not be copied. Select the text and copy it yourself.': 'تعذّر نسخ التقرير. حدّد النص وانسخه بنفسك.',
+  'Camera access was refused. Click “Allow” when the window asks, and check that your browser can use the camera (System Settings › Privacy & Security › Camera).': 'رُفض الوصول إلى الكاميرا. اضغط «سماح» عندما تطلب النافذة ذلك، وتأكد أن المتصفح يمكنه استخدام الكاميرا (إعدادات النظام › الخصوصية والأمن › الكاميرا).',
   // messages from the app's engine
+  "Face Search can't open the library of the Photos app. Export your photos to a folder first.": 'لا يمكن لـ Face Search فتح مكتبة تطبيق «الصور». صدّر صورك إلى مجلد أولًا.',
   'A search is already running.': 'هناك بحث جارٍ بالفعل.',
   'A category with this name already exists.': 'توجد فئة بهذا الاسم.',
   'Give the category a name.': 'اكتب اسمًا للفئة.',
