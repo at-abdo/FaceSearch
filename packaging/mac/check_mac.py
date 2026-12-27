@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 
 command, bundle, photos, out = sys.argv[1:]
@@ -82,7 +83,13 @@ try:
     call("updates/check", {})
     check("secure internet connection (update check)", True)
 except urllib.error.HTTPError as e:
-    check("secure internet connection (update check)", False, e.read())
+    try:                                               # what does GitHub really answer?
+        urllib.request.urlopen("https://api.github.com/repos/at-abdo/FaceSearch/releases/latest", timeout=20).close()
+        code = 200
+    except urllib.error.HTTPError as g:
+        code = g.code
+    # 403 / 429: too many questions from this shared computer's address. The secure connection itself works.
+    check("secure internet connection (update check)", code in (403, 429), f"GitHub answered {code}")
 print(call("report")["text"], flush=True)
 time.sleep(12)
 picture("1-window")

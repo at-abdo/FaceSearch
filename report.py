@@ -100,6 +100,8 @@ def system():
         except OSError:
             pass
         return f"{name}, {platform.machine()}"
+    if name == "Darwin":
+        return f"macOS {platform.mac_ver()[0]}, {platform.machine()}"
     return f"{name} {platform.release()} ({platform.version()}), {platform.machine()}"
 
 

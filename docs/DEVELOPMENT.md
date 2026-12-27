@@ -108,6 +108,8 @@ The Mac app can only be built on a Mac. GitHub does it, so you don't need one. O
 
 After a release, GitHub updates `Formula/facesearch.rb` on `main`, so `brew upgrade` finds the new version. Pull before you continue working.
 
+Sometimes GitHub has no free Mac and a "mac" job is cancelled. Nothing is published then: open the run and choose **Re-run failed jobs**.
+
 - **Why our own Homebrew recipe:** Homebrew's official list needs apps that pass Apple's Gatekeeper check, which means Apple's paid developer program ($99 a year). A recipe in this repository is free. The user has to name it in full, which is also how Homebrew asks them to trust it.
 - **The zip** has a free signature without a name ("ad hoc"). Macs block it until the user clicks **Open Anyway**. Don't tell users to turn off Gatekeeper.
 - **macOS 15 or newer**, because of OpenCV. To update a library, change its version in `packaging/mac/requirements.txt`.

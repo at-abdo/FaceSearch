@@ -11,10 +11,9 @@ class Facesearch < Formula
   version "{version}"
   license "MIT"
 
-{urls}
   depends_on macos: :sequoia
 
-  # the app stays exactly as it was built and tested
+{urls}  # the app stays exactly as it was built and tested
   skip_clean "Face Search.app"
   preserve_rpath
 
@@ -31,7 +30,7 @@ class Facesearch < Formula
     <<~TEXT
       Start it with:  facesearch
       The first start also adds "Face Search" to the Applications folder of your
-      home folder, so next time you can open it from Spotlight or Launchpad.
+      home folder, so next time you can open it from Spotlight.
 
       Before you uninstall, run:  facesearch --uninstall
     TEXT
