@@ -327,6 +327,12 @@ def load_cache(folder):
     return {}
 
 
+def find_caches(folder):
+    """Files with face data in this folder, and in the folders inside it (they may have been searched on their own)."""
+    names = {n + end for n in (CACHE_NAME, OLD_CACHE_NAME) for end in ("", ".tmp")}
+    return [os.path.join(root, fn) for root, _, files in os.walk(folder) for fn in files if fn in names]
+
+
 def can_cache(folder):
     """Can we write in this folder?"""
     p = os.path.join(folder, CACHE_NAME) + ".tmp"

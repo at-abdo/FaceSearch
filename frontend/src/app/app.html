@@ -20,7 +20,7 @@
       <app-icon name="copy" [size]="20" /><span>{{ t('Duplicates') }}</span>
     </button>
     <span class="spacer"></span>
-    <button [class.on]="page() === 'settings'" (click)="go('settings')" [attr.aria-current]="page() === 'settings' ? 'page' : null">
+    <button [class.on]="page() === 'settings' || page() === 'privacy'" (click)="go('settings')" [attr.aria-current]="page() === 'settings' ? 'page' : null">
       <app-icon name="settings" [size]="20" /><span>{{ t('Settings') }}</span>
     </button>
     <button [class.on]="page() === 'about'" (click)="go('about')" [attr.aria-current]="page() === 'about' ? 'page' : null">
@@ -514,10 +514,19 @@
           <button class="btn about-btn" (click)="welcome.set(1)"><app-icon name="sparkle" [size]="16" /> {{ t('Show the welcome screen') }}</button>
           <button class="btn about-btn" (click)="openRecent()"><app-icon name="clock" [size]="16" /> {{ t('See or clear recent faces') }}</button>
           <button class="btn about-btn" (click)="go('people')"><app-icon name="people" [size]="16" /> {{ t('Manage saved people') }}</button>
+          <button class="btn about-btn" (click)="reportOpen.set(true)"><app-icon name="alert" [size]="16" /> {{ t('Report a problem') }}</button>
+        </section>
+
+        <section class="about-card">
+          <h3><app-icon name="shield" [size]="18" /> {{ t('Privacy') }}</h3>
+          <p>{{ t('See what the app stores on this computer, and erase all face data.') }}</p>
+          <button class="btn about-btn" (click)="go('privacy')"><app-icon name="shield" [size]="16" /> {{ t('Open the Privacy page') }}</button>
         </section>
       </div>
     </div>
   </main>
+  } @else if (page() === 'privacy') {
+  <privacy-page [app]="self" />
   } @else {
   <!-- ============================================================ ABOUT -->
   <main class="main">
@@ -554,6 +563,7 @@
             <li>{{ t('Delete moves photos to the {trash}, so you can restore them.', { trash: trash() }) }}</li>
             <li>{{ t('Favorites and categories only remember where your photos are: the files are never moved.') }}</li>
           </ul>
+          <button class="btn about-btn" (click)="go('privacy')"><app-icon name="shield" [size]="16" /> {{ t('Open the Privacy page') }}</button>
         </section>
 
         <ng-container *ngTemplateOutlet="updatesCard" />
@@ -587,6 +597,12 @@
             <dt><kbd>Shift</kbd> + {{ t('click') }}</dt><dd>{{ t('Select a range') }}</dd>
             <dt><kbd>Esc</kbd></dt><dd>{{ t('Close / clear selection') }}</dd>
           </dl>
+        </section>
+
+        <section class="about-card">
+          <h3><app-icon name="alert" [size]="18" /> {{ t('Something doesn’t work?') }}</h3>
+          <p>{{ t('Prepare a short report. You read it first, and you choose who gets it.') }}</p>
+          <button class="btn about-btn" (click)="reportOpen.set(true)">{{ t('Report a problem') }}</button>
         </section>
 
         <section class="about-card wide">
@@ -1059,6 +1075,28 @@
     </div>
   </div>
 }
+
+<!-- ============================================================ PRIVACY, REPORT -->
+@if (eraseAsk()) {
+  <div class="modal-back" (click)="erasing() || eraseAsk.set(false)">
+    <div class="modal" role="alertdialog" aria-modal="true" [attr.aria-label]="t('Erase all face data?')" (click)="$event.stopPropagation()">
+      <div class="modal-ico"><app-icon name="trash" [size]="22" /></div>
+      <h3>{{ t('Erase all face data?') }}</h3>
+      <ul class="erase-list">
+        <li>{{ t('Saved people, recent faces, your answers and the data read in your photos are deleted for good. This can’t be undone.') }}</li>
+        <li>{{ t('Your photos, favorites, categories and settings stay.') }}</li>
+        <li>{{ t('Reading new photos in the background is turned off. The next search has to read all your photos again.') }}</li>
+      </ul>
+      <div class="modal-actions">
+        <button class="btn" (click)="eraseAsk.set(false)" [disabled]="erasing()">{{ t('Cancel') }}</button>
+        <button class="btn danger solid" (click)="eraseFaces()" [disabled]="erasing()">
+          @if (erasing()) { <span class="spinner light"></span> } @else { <app-icon name="trash" [size]="16" /> } {{ t('Erase for good') }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+@if (reportOpen()) { <report-dialog [app]="self" (closed)="reportOpen.set(false)" /> }
 
 <!-- ============================================================ CONFIRM DELETE -->
 @if (confirm(); as c) {

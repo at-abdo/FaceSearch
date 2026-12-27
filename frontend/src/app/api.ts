@@ -182,6 +182,18 @@ export interface AppState extends Status {
   welcomed: boolean;
 }
 
+/** What is stored on this computer: numbers for the Privacy page. */
+export interface Privacy {
+  recent: number;
+  people: number;
+  faces: number;
+  answers: number;
+  folders: number;
+  size: number;
+  library: number;
+  categories: number;
+}
+
 export interface Options {
   recursive?: boolean;
   videos?: boolean;
@@ -228,6 +240,12 @@ export class Api {
   state() { return this.req<AppState>('GET', 'state'); }
   status() { return this.req<Status>('GET', 'status'); }
   results() { return this.req<{ version: number; items: Item[] }>('GET', 'results'); }
+  privacy() { return this.req<Privacy>('GET', 'privacy'); }
+  /** left: folders where some face data may remain */
+  eraseFaces() { return this.req<{ left: string[] }>('POST', 'privacy/erase'); }
+  openData() { return this.req<{ ok: boolean }>('POST', 'privacy/open'); }
+  report() { return this.req<{ text: string }>('GET', 'report'); }
+  windowError(message: string, stack: string) { return this.req<{ ok: boolean }>('POST', 'report', { message, stack }); }
   ping() { return this.req<{ ok: boolean }>('POST', 'ping'); }
 
   pickRefs(g: string) { return this.req<RefsResult>('POST', `refs/pick?g=${g}`); }

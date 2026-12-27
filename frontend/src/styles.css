@@ -661,7 +661,7 @@ a.btn, a.btn:hover { text-decoration: none; }
   display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px;
   background: var(--accent-soft); color: var(--accent); font-size: 12.5px; font-weight: 650;
 }
-.about-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; max-width: 1080px; margin: 0 auto; }
+.about-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; max-width: 1080px; margin: 0 auto; }
 .about-card {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px;
   box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 10px;
@@ -849,3 +849,22 @@ ask-card .notice { margin: 0 0 22px; }
 .ask-text h3 { font-size: 17px; }
 .ask-text p { font-size: 13px; color: var(--text-2); }
 .ask-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }
+
+/* ---------------------------------------------------------------- privacy, report */
+.stored { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 28px; margin: 0; }
+.stored dt { font-weight: 650; font-size: 13.5px; }
+.stored dt b { margin-inline-start: 4px; padding: 1px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-size: 12px; }
+.stored dt small { margin-inline-start: 4px; color: var(--muted); font-weight: 500; }
+.stored dd { margin: 3px 0 0; color: var(--text-2); font-size: 13px; }
+.erase-list { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 8px; text-align: start; color: var(--text-2); font-size: 13.5px; }
+.modal.report { width: min(600px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
+.modal.report label { font-size: 13.5px; font-weight: 600; }
+.report textarea {
+  width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+  font: inherit; font-size: 13.5px; resize: vertical; min-height: 74px;
+}
+.report textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.report pre {
+  margin: 0; padding: 10px 12px; min-height: 90px; max-height: 200px; overflow: auto; border-radius: 10px; background: var(--surface-2);
+  font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; user-select: text;
+}
