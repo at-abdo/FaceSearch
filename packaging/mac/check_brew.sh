@@ -51,6 +51,7 @@ python3 packaging/mac/make_formula.py "$VERSION" "file://$PWD/dist" "$OLD/Formul
 git -C "$OLD" add -A
 git -C "$OLD" -c user.name=test -c user.email=test@example.com commit -qm new
 git -C "$(brew --repository at-abdo/facesearch)" pull -q
+brew trust --formula at-abdo/facesearch/lqani      # as in the README: trust doesn't follow a rename
 brew upgrade facesearch
 lqani --version | grep -F "$VERSION"
 facesearch --version | grep -F "$VERSION"

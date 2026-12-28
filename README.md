@@ -63,6 +63,14 @@ The first start adds **Lqani** to the Applications folder of your home folder, s
 - Update: `brew update`, then `brew upgrade lqani`
 - Uninstall: `lqani --uninstall`, then `brew uninstall lqani`
 
+**You installed Face Search 1.6.0 with Homebrew?** Homebrew asks you to trust the new name once, because a renamed app needs a new approval:
+
+```sh
+brew update
+brew trust --formula at-abdo/facesearch/lqani
+brew upgrade facesearch
+```
+
 **Without Homebrew.** Download `Lqani-mac-AppleSilicon-….zip` (M1 or newer) or `Lqani-mac-Intel-….zip`, open it, and move **Lqani** to Applications.
 The app isn't notarized by Apple, so your Mac blocks it the first time: try to open it once, then go to **System Settings › Privacy & Security** and click **Open Anyway** ([Apple's instructions](https://support.apple.com/guide/mac-help/mh40616/mac)). Only do this for a file you got from this page.
 
