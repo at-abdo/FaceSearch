@@ -1,4 +1,4 @@
-/* "Face Search" on macOS: starts the Python that is inside the app, and waits for it.
+/* "Lqani" on macOS: starts the Python that is inside the app, and waits for it.
    With a file Resources/target (the small app in ~/Applications), starts the app written in it instead. */
 #include <limits.h>
 #include <mach-o/dyld.h>
@@ -28,7 +28,7 @@ int main(int argc, char **argv) {
     char raw[PATH_MAX], path[PATH_MAX], file[PATH_MAX + 64], python[PATH_MAX + 64], script[PATH_MAX + 64];
     uint32_t size = sizeof raw;
     if (_NSGetExecutablePath(raw, &size) != 0 || !realpath(raw, path)) return 1;
-    for (int i = 0; i < 2; i++) *strrchr(path, '/') = 0;            /* .../Face Search.app/Contents */
+    for (int i = 0; i < 2; i++) *strrchr(path, '/') = 0;            /* .../Lqani.app/Contents */
 
     snprintf(file, sizeof file, "%s/Resources/target", path);
     FILE *f = fopen(file, "r");
@@ -42,7 +42,7 @@ int main(int argc, char **argv) {
     snprintf(script, sizeof script, "%s/Resources/app/face_search.py", path);
     if (access(python, X_OK) != 0) {
         char *alert[] = {"/usr/bin/osascript", "-e",
-            "display alert \"Face Search is not installed any more\" message "
+            "display alert \"Lqani is not installed any more\" message "
             "\"Install it again, or move this icon to the Trash.\" as critical", NULL};
         run(alert);
         return 1;

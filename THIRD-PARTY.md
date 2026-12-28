@@ -1,8 +1,8 @@
-# Other people's work used in Face Search
+# Other people's work used in Lqani
 
 The code in this repository is under the [MIT licence](LICENSE), except the two model files below.
 The Windows and Mac downloads also contain these projects, each under its own licence.
-Their full licence texts are in the app folder, under `app\python` (on Mac: `Face Search.app/Contents/Resources/python`).
+Their full licence texts are in the app folder, under `app\python` (on Mac: `Lqani.app/Contents/Resources/python`).
 
 | Project | Used for | Licence |
 |---|---|---|

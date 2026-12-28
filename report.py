@@ -107,7 +107,7 @@ def system():
 
 def text(version, facts, problems):
     """The report, in English for the developer. facts: [(label, value)]"""
-    out = [f"Face Search {version}", f"System: {system()}",
+    out = [f"Lqani {version}", f"System: {system()}",
            f"Python {platform.python_version()}, OpenCV {cv2.__version__}, {os.cpu_count()} processor cores"]
     out += [f"{k}: {v}" for k, v in facts]
     out += ["", "Last errors:" if problems else "Last errors: none"]

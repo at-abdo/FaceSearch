@@ -56,7 +56,7 @@ class Asking(unittest.TestCase):
         req = net.call_args[0][0]
         self.assertEqual(req.full_url, updates.LATEST_URL)
         self.assertIsNone(req.data)
-        self.assertEqual(dict(req.header_items()), {"User-agent": "FaceSearch", "Accept": "application/vnd.github+json"})
+        self.assertEqual(dict(req.header_items()), {"User-agent": "Lqani", "Accept": "application/vnd.github+json"})
 
 
 if __name__ == "__main__":

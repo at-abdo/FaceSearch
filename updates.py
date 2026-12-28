@@ -32,7 +32,7 @@ def newer(latest, current):
 
 def fetch_latest(timeout=8):
     """Latest released version, like '1.3.0'. Raises OSError / ValueError when it can't be read."""
-    req = urllib.request.Request(LATEST_URL, headers={"User-Agent": "FaceSearch", "Accept": "application/vnd.github+json"})
+    req = urllib.request.Request(LATEST_URL, headers={"User-Agent": "Lqani", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         tag = json.loads(r.read(1 << 20)).get("tag_name")
     if not parse(tag):

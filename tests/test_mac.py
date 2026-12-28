@@ -1,5 +1,6 @@
 """The Mac version. Most of it is checked on every system; the parts that need a Mac run on GitHub's Macs."""
 import common
+import json
 import os
 import plistlib
 import shutil
@@ -64,16 +65,16 @@ class Brew(unittest.TestCase):
     def test_path_that_survives_an_update(self):
         with mock.patch.object(os.path, "realpath", side_effect=lambda p: p):
             for prefix in ("/opt/homebrew", "/usr/local"):
-                self.assertEqual(M.brew_app(prefix + "/Cellar/facesearch/1.6.0/Face Search.app/Contents/Resources/app"),
-                                 prefix + "/opt/facesearch/Face Search.app")
-            self.assertIsNone(M.brew_app("/Applications/Face Search.app/Contents/Resources/app"))
+                self.assertEqual(M.brew_app(prefix + "/Cellar/lqani/1.6.1/Lqani.app/Contents/Resources/app"),
+                                 prefix + "/opt/lqani/Lqani.app")
+            self.assertIsNone(M.brew_app("/Applications/Lqani.app/Contents/Resources/app"))
 
     def test_another_app_with_this_name_is_not_touched(self):
         home, data = common.folder("home"), common.folder("data")
-        other = os.path.join(home, "Face Search.app")
+        other = os.path.join(home, "Lqani.app")
         os.makedirs(os.path.join(other, "Contents"))
         with mock.patch.object(M, "shortcut_path", return_value=other), \
-                mock.patch.object(M, "brew_app", return_value="/opt/x/Face Search.app"), \
+                mock.patch.object(M, "brew_app", return_value="/opt/x/Lqani.app"), \
                 mock.patch.object(M, "make_shortcut") as make:
             M.ensure_installed("x", data)
             M.uninstall(data)
@@ -81,26 +82,44 @@ class Brew(unittest.TestCase):
         self.assertTrue(os.path.isdir(other))
 
     def test_not_forced_back(self):
-        data, shortcut = common.folder("data"), os.path.join(common.folder("home"), "Face Search.app")
+        data, shortcut = common.folder("data"), os.path.join(common.folder("home"), "Lqani.app")
         with mock.patch.object(M, "shortcut_path", return_value=shortcut), \
-                mock.patch.object(M, "brew_app", return_value="/opt/x/Face Search.app"), \
+                mock.patch.object(M, "brew_app", return_value="/opt/x/Lqani.app"), \
                 mock.patch.object(M, "make_shortcut") as make:
             M.ensure_installed("x", data)
             M.ensure_installed("x", data)
         make.assert_called_once()
 
+    def test_app_with_the_old_name_is_replaced(self):
+        home, data = common.folder("home"), common.folder("data")
+        for name, ours in (("Face Search.app", True), ("Another.app", False)):
+            os.makedirs(os.path.join(home, "Applications", name, "Contents", "Resources"))
+            if ours:
+                open(os.path.join(home, "Applications", name, "Contents", "Resources", "target"), "w").close()
+        with mock.patch.object(os.path, "expanduser", side_effect=lambda p: p.replace("~", home)), \
+                mock.patch.object(M, "brew_app", return_value="/opt/x/Lqani.app"), \
+                mock.patch.object(M, "make_shortcut") as make:
+            M.ensure_installed("x", data)
+        make.assert_called_once()
+        self.assertEqual(os.listdir(os.path.join(home, "Applications")), ["Another.app"])
+
     def test_formula(self):
         d = common.folder("formula")
         for kind in ("AppleSilicon", "Intel"):
-            with open(os.path.join(d, f"FaceSearch-mac-{kind}-9.9.9.zip"), "wb") as f:
+            with open(os.path.join(d, f"Lqani-mac-{kind}-9.9.9.zip"), "wb") as f:
                 f.write(kind.encode())
-        out = os.path.join(d, "Formula", "facesearch.rb")
+        out = os.path.join(d, "Formula", "lqani.rb")
+        os.makedirs(os.path.dirname(out))
+        open(os.path.join(d, "Formula", "facesearch.rb"), "w").close()                  # the name before 1.6.1
         subprocess.run([sys.executable, os.path.join(common.ROOT, "packaging", "mac", "make_formula.py"), "9.9.9", "https://x/v9.9.9", out,
                         *(os.path.join(d, f) for f in os.listdir(d) if f.endswith(".zip"))], check=True)
         with open(out, encoding="utf-8") as f:
             text = f.read()
-        for s in ("on_arm do\n    url \"https://x/v9.9.9/FaceSearch-mac-AppleSilicon-9.9.9.zip\"", "on_intel do", 'version "9.9.9"', "#{opt_prefix}"):
+        for s in ("on_arm do\n    url \"https://x/v9.9.9/Lqani-mac-AppleSilicon-9.9.9.zip\"", "on_intel do", 'version "9.9.9"', "#{opt_prefix}"):
             self.assertIn(s, text)
+        self.assertEqual(os.listdir(os.path.join(d, "Formula")), ["lqani.rb"])
+        with open(os.path.join(d, "formula_renames.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), {"facesearch": "lqani"})
 
 
 class Closing(unittest.TestCase):
@@ -127,24 +146,24 @@ class Closing(unittest.TestCase):
 class OnMac(unittest.TestCase):
     def test_shortcut(self):
         d = common.folder("app")
-        real = os.path.join(d, "real", "Face Search.app")
+        real = os.path.join(d, "real", "Lqani.app")
         for p in ("MacOS", "Resources"):
             os.makedirs(os.path.join(real, "Contents", p))
-        subprocess.run(["clang", "-o", os.path.join(real, "Contents", "MacOS", "Face Search"),
+        subprocess.run(["clang", "-o", os.path.join(real, "Contents", "MacOS", "Lqani"),
                         os.path.join(common.ROOT, "packaging", "mac", "launcher.c")], check=True)
         with open(os.path.join(real, "Contents", "Info.plist"), "wb") as f:
-            plistlib.dump({"CFBundleIdentifier": "x.y", "CFBundleExecutable": "Face Search", "CFBundlePackageType": "APPL"}, f)
+            plistlib.dump({"CFBundleIdentifier": "x.y", "CFBundleExecutable": "Lqani", "CFBundlePackageType": "APPL"}, f)
         open(os.path.join(real, "Contents", "Resources", "icon.icns"), "wb").close()
         py = os.path.join(real, "Contents", "Resources", "python", "bin")
         os.makedirs(py)
         with open(os.path.join(py, "python3"), "w") as f:
             f.write('#!/bin/sh\necho "$@"\nexit 7\n')
         os.chmod(os.path.join(py, "python3"), 0o755)
-        shortcut = os.path.join(d, "Face Search.app")
+        shortcut = os.path.join(d, "Lqani.app")
         M.make_shortcut(real, shortcut)
         subprocess.run(["codesign", "--verify", "--strict", shortcut], check=True)
         for app in (real, shortcut):
-            r = subprocess.run([os.path.join(app, "Contents", "MacOS", "Face Search"), "--token", "a b"], capture_output=True, text=True)
+            r = subprocess.run([os.path.join(app, "Contents", "MacOS", "Lqani"), "--token", "a b"], capture_output=True, text=True)
             self.assertEqual(r.returncode, 7)
             self.assertEqual(r.stdout.strip(), f"-EsB {real}/Contents/Resources/app/face_search.py --token a b".replace("/var/", "/private/var/", 1)
                              if app == real and not real.startswith("/private") else f"-EsB {real}/Contents/Resources/app/face_search.py --token a b")

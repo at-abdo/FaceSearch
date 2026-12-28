@@ -1,10 +1,10 @@
 @echo off
-rem Face Search - first start. Adds "Face Search" to the Start menu and the Desktop
+rem Lqani - first start. Adds "Lqani" to the Start menu and the Desktop
 rem (and to Settings > Apps), then opens the app. Afterwards, just use those icons.
 rem Nothing is installed elsewhere: the app runs from this folder. No admin rights needed.
 cd /d "%~dp0app"
 if not exist "python\pythonw.exe" (
-    echo The "app" folder is missing. Copy the WHOLE FaceSearch folder, not only this file.
+    echo The "app" folder is missing. Copy the WHOLE Lqani folder, not only this file.
     pause
     exit /b 1
 )

@@ -1,4 +1,4 @@
-"""Builds dist/FaceSearch-linux-<version>.tar.gz (build.bat runs it; works on any OS)."""
+"""Builds dist/Lqani-linux-<version>.tar.gz (build.bat runs it; works on any OS)."""
 import io
 import os
 import tarfile
@@ -11,7 +11,7 @@ LINUX = os.path.join(HERE, "packaging", "linux")
 DIST = os.path.join(HERE, "dist")
 with open(os.path.join(HERE, "VERSION"), encoding="utf-8") as f:
     VERSION = f.read().strip()
-OUT = os.path.join(DIST, f"FaceSearch-linux-{VERSION}.tar.gz")
+OUT = os.path.join(DIST, f"Lqani-linux-{VERSION}.tar.gz")
 os.makedirs(DIST, exist_ok=True)
 
 # PNG icon for Linux (taken from the Windows .ico)
@@ -22,7 +22,7 @@ with Image.open(os.path.join(HERE, "face_search.ico")) as ico:
 
 
 def add_bytes(tar, name, data, mode=0o644):
-    info = tarfile.TarInfo("FaceSearch/" + name)
+    info = tarfile.TarInfo("Lqani/" + name)
     info.size, info.mode, info.mtime = len(data), mode, int(time.time())
     tar.addfile(info, io.BytesIO(data))
 
@@ -52,7 +52,7 @@ with tarfile.open(OUT, "w:gz") as tar:
             rel = os.path.relpath(full, WEB).replace("\\", "/")
             with open(full, "rb") as f:
                 add_bytes(tar, "web/" + rel, f.read())
-    add_bytes(tar, "face-search.sh", text(os.path.join(LINUX, "face-search.sh")), 0o755)
+    add_bytes(tar, "lqani.sh", text(os.path.join(LINUX, "lqani.sh")), 0o755)
     add_bytes(tar, "add-to-menu.sh", text(os.path.join(LINUX, "add-to-menu.sh")), 0o755)
     add_bytes(tar, "LISEZ-MOI - READ ME.txt", text(os.path.join(LINUX, "LISEZ-MOI - READ ME.txt")))
     with open(png, "rb") as f:

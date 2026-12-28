@@ -1,7 +1,7 @@
 <div class="shell" [class.full]="page() !== 'search'" [attr.inert]="welcome() ? '' : null">
   <!-- ============================================================ NAVIGATION -->
   <nav class="rail" [attr.aria-label]="t('Pages')">
-    <img class="rail-logo" src="icon.svg" alt="Face Search" width="40" height="40" />
+    <img class="rail-logo" src="icon.svg" alt="Lqani" width="40" height="40" />
     <button [class.on]="page() === 'search'" (click)="go('search')" [attr.aria-current]="page() === 'search' ? 'page' : null">
       <app-icon name="search" [size]="20" /><span>{{ t('Search') }}</span>
     </button>
@@ -33,7 +33,7 @@
   <aside class="side">
     <header class="brand">
       <div>
-        <h1>Face Search</h1>
+        <h1>Lqani</h1>
         <p>{{ t('Find every photo of someone') }}</p>
       </div>
     </header>
@@ -151,7 +151,7 @@
             <app-icon name="search" [stroke]="2.2" /> {{ hasSearched() ? t('Search again') : t('Search photos') }}
           </button>
           @if (searchBlocker()) { <p class="hint center">{{ searchBlocker() }}</p> }
-          @else if (otherBusy()) { <p class="hint center">{{ t('Wait: Face Search is still reading your photos on another page.') }}</p> }
+          @else if (otherBusy()) { <p class="hint center">{{ t('Wait: Lqani is still reading your photos on another page.') }}</p> }
           @else if (status().watch.active && status().watch.todo) { <p class="hint center"><ng-container *ngTemplateOutlet="watchState" /></p> }
         }
       </section>
@@ -490,7 +490,7 @@
             <span class="track"><span class="knob"></span></span>
             {{ t('Read new photos in the background') }}
           </label>
-          <p class="about-small">{{ t('While Face Search is open, it looks for new photos in your folders every minute and reads them gently, so your next search is faster. Everything stays on this computer.') }}</p>
+          <p class="about-small">{{ t('While Lqani is open, it looks for new photos in your folders every minute and reads them gently, so your next search is faster. Everything stays on this computer.') }}</p>
           @if (status().watch.active && status().watch.todo) { <p role="status"><ng-container *ngTemplateOutlet="watchState" /></p> }
         </section>
 
@@ -533,7 +533,7 @@
     <div class="scroller about">
       <section class="about-hero">
         <img class="hero-logo" src="icon.svg" alt="" width="104" height="104" />
-        <h2>Face Search</h2>
+        <h2>Lqani</h2>
         <p class="about-ver">{{ t('Version {v}', { v: appVersion() || '1.0.0' }) }}</p>
         <p class="about-dev">{{ t('Developed by') }} <strong>AT-ABDO</strong></p>
         <p class="about-tag">{{ t('Find every photo of someone in your folders, in seconds — without sending your photos to the internet.') }}</p>
@@ -550,7 +550,7 @@
           <ol>
             <li>{{ t('Add one or more clear photos of the face: from your computer, your camera, or your recent faces.') }}</li>
             <li>{{ t('Choose the folder with your photos (subfolders included).') }}</li>
-            <li>{{ t('Face Search finds every face, compares it with yours, and shows the matching photos as it goes.') }}</li>
+            <li>{{ t('Lqani finds every face, compares it with yours, and shows the matching photos as it goes.') }}</li>
             <li>{{ t('Keep the best ones in Favorites or Categories, copy them to a “matched” folder, or delete the ones you don’t want.') }}</li>
           </ol>
         </section>
@@ -608,7 +608,7 @@
         <section class="about-card wide">
           <h3><app-icon name="scan" [size]="18" /> {{ t('Technology') }}</h3>
           <p>{{ t('Face detection: YuNet · Face recognition: SFace (OpenCV Zoo models, MIT and Apache 2.0 licences) · Engine: Python + OpenCV · Interface: Angular.') }}</p>
-          <p>{{ t('Face Search is open source, under the MIT licence.') }}
+          <p>{{ t('Lqani is open source, under the MIT licence.') }}
             <a class="link" href="https://github.com/at-abdo/FaceSearch" target="_blank" rel="noopener noreferrer">{{ t('See the code on GitHub') }}</a></p>
           <p class="about-small">{{ t('Tip: for best results, add 2–3 different, clear photos of the face (front view, good light).') }}</p>
         </section>
@@ -808,11 +808,11 @@
 
 <!-- ============================================================ WELCOME (first launch) -->
 @if (welcome(); as step) {
-  <div class="welcome-screen" role="dialog" aria-modal="true" [attr.aria-label]="t('Welcome to Face Search')">
+  <div class="welcome-screen" role="dialog" aria-modal="true" [attr.aria-label]="t('Welcome to Lqani')">
     <div class="welcome-card">
       <header>
         <img src="icon.svg" alt="" width="52" height="52" />
-        <div><h2>{{ t('Welcome to Face Search') }}</h2><p>{{ t('Three steps to find every photo of someone.') }}</p></div>
+        <div><h2>{{ t('Welcome to Lqani') }}</h2><p>{{ t('Three steps to find every photo of someone.') }}</p></div>
         <ng-container *ngTemplateOutlet="langSeg" />
       </header>
       <ol class="welcome-steps">
@@ -1133,7 +1133,7 @@
 }
 
 @if (!connected()) {
-  <div class="offline"><app-icon name="alert" [size]="16" /> {{ t('Lost connection to Face Search. Restart the app.') }}</div>
+  <div class="offline"><app-icon name="alert" [size]="16" /> {{ t('Lost connection to Lqani. Restart the app.') }}</div>
 }
 
 <div class="toasts" aria-live="polite">

@@ -1,14 +1,14 @@
-FACE SEARCH - recherche de photos par visage / find photos by face
+LQANI - recherche de photos par visage / find photos by face
 =====================================================================
 
 FRANCAIS
 --------
 Windows 10 / 11 (64 bits). Pas besoin de droits administrateur.
 
-1. Placez le dossier "FaceSearch" la ou vous voulez le garder
+1. Placez le dossier "Lqani" la ou vous voulez le garder
    (par ex. dans Documents). Si vous avez recu le .zip : clic droit > Extraire tout.
-2. Double-cliquez sur "Face Search.exe".
-   -> "Face Search" (avec son icone) est ajoute au menu Demarrer et au Bureau,
+2. Double-cliquez sur "Lqani.exe".
+   -> "Lqani" (avec son icone) est ajoute au menu Demarrer et au Bureau,
       et l'application s'ouvre. Ensuite, lancez-la depuis le Bureau ou le menu Demarrer.
 
 Si Windows affiche "Windows a protege votre ordinateur" (SmartScreen) :
@@ -17,10 +17,10 @@ Si Windows affiche "Windows a protege votre ordinateur" (SmartScreen) :
 
 Si Windows dit "Une strategie de controle d'application a bloque ce fichier"
 (Windows 11 avec "Controle intelligent des applications") :
-   double-cliquez plutot sur "Install Face Search.bat" : meme resultat, et ce n'est pas bloque.
+   double-cliquez plutot sur "Install Lqani.bat" : meme resultat, et ce n'est pas bloque.
 
-Desinstaller : Parametres > Applications > Face Search > Desinstaller.
-Si vous deplacez le dossier, relancez "Face Search.exe" une fois.
+Desinstaller : Parametres > Applications > Lqani > Desinstaller.
+Si vous deplacez le dossier, relancez "Lqani.exe" une fois.
 
 Utilisation :
    1. Ajoutez une ou plusieurs photos nettes du visage (bouton + ou glisser-deposer).
@@ -41,13 +41,13 @@ Tout se fait sur le PC, aucune photo n'est envoyee sur Internet.
 ENGLISH
 -------
 Windows 10 / 11 (64-bit). No admin rights needed.
-1. Put the "FaceSearch" folder where you want to keep it (e.g. Documents).
-2. Double-click "Face Search.exe": it adds Face Search to the Start menu and the Desktop,
+1. Put the "Lqani" folder where you want to keep it (e.g. Documents).
+2. Double-click "Lqani.exe": it adds Lqani to the Start menu and the Desktop,
    then opens the app. From then on, start it from the Desktop or Start menu.
 If Windows shows "Windows protected your PC" (SmartScreen):
    click "More info", then "Run anyway".
 If Windows says "An Application Control policy has blocked this file"
-(Windows 11 with Smart App Control): double-click "Install Face Search.bat" instead.
-Uninstall: Settings > Apps > Face Search > Uninstall.
+(Windows 11 with Smart App Control): double-click "Install Lqani.bat" instead.
+Uninstall: Settings > Apps > Lqani > Uninstall.
 Remove = take out of the results only. Delete = move the file to the Recycle Bin.
 Everything runs locally; no photo is uploaded.

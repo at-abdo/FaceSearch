@@ -1,5 +1,5 @@
 """
-Face Search - app entry point.
+Lqani - app entry point.
 
 Starts a small local server (127.0.0.1 only, protected by a random token) that serves
 the Angular user interface and a JSON API around the face engine (engine.py), then
@@ -657,7 +657,7 @@ class FaceSearchApp:
     def add_folder(self, d):
         d = os.path.normpath(os.path.abspath(d))
         if E.in_photos_library(d):
-            raise ApiError(400, "Face Search can't open the library of the Photos app. Export your photos to a folder first.")
+            raise ApiError(400, "Lqani can't open the library of the Photos app. Export your photos to a folder first.")
         with self.lock:
             if not any(os.path.normcase(x) == os.path.normcase(d) for x in self.folders):
                 self.folders.append(d)
@@ -1512,7 +1512,7 @@ def make_handler(app, token, port):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
-        server_version = "FaceSearch"
+        server_version = "Lqani"
         protocol_version = "HTTP/1.1"
 
         def log_message(self, *a):
@@ -1889,6 +1889,7 @@ def app_version():
 
 
 def app_data_dir():
+    # "FaceSearch" was the app's name before 1.6.1. The folder keeps it, so nobody loses their people or favorites.
     if E.IS_WIN:
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
         return os.path.join(base, "FaceSearch")
@@ -2000,7 +2001,7 @@ def main():
     ap.add_argument("--port", type=int, default=None)
     ap.add_argument("--token", default=None)
     ap.add_argument("--uninstall", action="store_true", help="remove shortcuts and the Settings > Apps entry")
-    ap.add_argument("--version", action="version", version="Face Search " + app_version())
+    ap.add_argument("--version", action="version", version="Lqani " + app_version())
     args = ap.parse_args()
 
     if E.IS_WIN:
@@ -2015,7 +2016,7 @@ def main():
         import mac_integration
         if args.uninstall:
             mac_integration.uninstall(app_data_dir())
-            print("Removed from your Applications folder. To remove the app itself, run:  brew uninstall facesearch")
+            print("Removed from your Applications folder. To remove the app itself, run:  brew uninstall lqani")
             return
         threading.Thread(target=mac_integration.ensure_installed, args=(E.APP_DIR, app_data_dir()), daemon=True).start()
 
@@ -2054,7 +2055,7 @@ def main():
     started = time.time()
     proc = None
     if args.no_window:
-        print("Face Search is running at:", url, flush=True)
+        print("Lqani is running at:", url, flush=True)
     else:
         clean_window_pictures(app)
         proc = open_window(url)
@@ -2125,13 +2126,13 @@ if __name__ == "__main__":
         try:
             if E.IS_MAC:
                 import mac_integration
-                mac_integration.show_error("Face Search - error", err[-1500:])
+                mac_integration.show_error("Lqani - error", err[-1500:])
                 sys.exit(1)
             import tkinter as tk
             from tkinter import messagebox
             r = tk.Tk()
             r.withdraw()
-            messagebox.showerror("Face Search - error", err[-1500:])
+            messagebox.showerror("Lqani - error", err[-1500:])
         except Exception:
             pass
         sys.exit(1)

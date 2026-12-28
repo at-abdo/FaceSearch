@@ -2,7 +2,7 @@
 
 <img src="icon.svg" width="110" alt="">
 
-# Face Search
+# Lqani
 
 **Find every photo of someone in your folders. Your photos never leave your computer.**
 
@@ -37,31 +37,33 @@ Free · Works offline · English, Français, العربية
 
 ## Install
 
+> **Lqani** (لقاني) is Moroccan Darija for "he found me". Before version 1.6.1, the app was called **Face Search**. Updating keeps your people, favorites and settings.
+
 Get the files from the [latest release](https://github.com/at-abdo/FaceSearch/releases/latest).
 
 | System | File | How |
 |---|---|---|
-| **Windows** | `FaceSearch-Setup-….exe` | Open it and follow the steps |
-| **Windows, no install** | `FaceSearch-portable-….zip` | Unzip, then open `Face Search.exe` |
-| **Linux** | `FaceSearch-linux-….tar.gz` | Extract it, then run `./FaceSearch/face-search.sh` ([details](packaging/linux/LISEZ-MOI%20-%20READ%20ME.txt)) |
-| **Mac** (macOS 15 or newer) | Homebrew, or `FaceSearch-mac-….zip` | See below |
+| **Windows** | `Lqani-Setup-….exe` | Open it and follow the steps |
+| **Windows, no install** | `Lqani-portable-….zip` | Unzip, then open `Lqani.exe` |
+| **Linux** | `Lqani-linux-….tar.gz` | Extract it, then run `./Lqani/lqani.sh` ([details](packaging/linux/LISEZ-MOI%20-%20READ%20ME.txt)) |
+| **Mac** (macOS 15 or newer) | Homebrew, or `Lqani-mac-….zip` | See below |
 
 ### Mac
 
 **With Homebrew (recommended).** If you don't have it, install it from [brew.sh](https://brew.sh). Then, in the Terminal app:
 
 ```sh
-brew tap at-abdo/facesearch https://github.com/at-abdo/FaceSearch
-brew install at-abdo/facesearch/facesearch
-facesearch
+brew tap at-abdo/lqani https://github.com/at-abdo/FaceSearch
+brew install at-abdo/lqani/lqani
+lqani
 ```
 
-The first start adds **Face Search** to the Applications folder of your home folder, so next time you can open it from Spotlight.
+The first start adds **Lqani** to the Applications folder of your home folder, so next time you can open it from Spotlight.
 
-- Update: `brew update`, then `brew upgrade facesearch`
-- Uninstall: `facesearch --uninstall`, then `brew uninstall facesearch`
+- Update: `brew update`, then `brew upgrade lqani`
+- Uninstall: `lqani --uninstall`, then `brew uninstall lqani`
 
-**Without Homebrew.** Download `FaceSearch-mac-AppleSilicon-….zip` (M1 or newer) or `FaceSearch-mac-Intel-….zip`, open it, and move **Face Search** to Applications.
+**Without Homebrew.** Download `Lqani-mac-AppleSilicon-….zip` (M1 or newer) or `Lqani-mac-Intel-….zip`, open it, and move **Lqani** to Applications.
 The app isn't notarized by Apple, so your Mac blocks it the first time: try to open it once, then go to **System Settings › Privacy & Security** and click **Open Anyway** ([Apple's instructions](https://support.apple.com/guide/mac-help/mh40616/mac)). Only do this for a file you got from this page.
 
 The app opens in its own window with Chrome, Edge or Brave. With only Safari, it opens in a tab.
@@ -70,7 +72,7 @@ It doesn't open the library of the Photos app: export your photos to a folder fi
 **Windows shows a warning?** The app isn't digitally signed yet.
 
 - *"Windows protected your PC"*: click **More info**, then **Run anyway**.
-- *"An Application Control policy has blocked this file"*: use the portable zip and open **`Install Face Search.bat`**. Don't turn off Smart App Control.
+- *"An Application Control policy has blocked this file"*: use the portable zip and open **`Install Lqani.bat`**. Don't turn off Smart App Control.
 
 ## Privacy
 
