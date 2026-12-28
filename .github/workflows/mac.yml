@@ -41,13 +41,13 @@ jobs:
           python packaging/build_mac.py
 
       - name: Automatic tests, with the Python of the app
-        run: '"build/mac/Face Search.app/Contents/Resources/python/bin/python3" -B -m unittest discover -s tests -v'
+        run: '"build/mac/Lqani.app/Contents/Resources/python/bin/python3" -B -m unittest discover -s tests -v'
 
       - name: Use the app
         if: success() || failure()
         run: |
-          APP="$PWD/build/mac/Face Search.app"
-          "$APP/Contents/Resources/python/bin/python3" -B packaging/mac/check_mac.py "$APP/Contents/MacOS/Face Search" "$APP" tests/photos build/pictures/app
+          APP="$PWD/build/mac/Lqani.app"
+          "$APP/Contents/Resources/python/bin/python3" -B packaging/mac/check_mac.py "$APP/Contents/MacOS/Lqani" "$APP" tests/photos build/pictures/app
 
       - name: Install with Homebrew, use it, and remove it
         if: success() || failure()
@@ -63,6 +63,6 @@ jobs:
           path: build/pictures
       - uses: actions/upload-artifact@v4
         with:
-          name: FaceSearch-${{ matrix.os }}
-          path: dist/FaceSearch-mac-*.zip
+          name: Lqani-${{ matrix.os }}
+          path: dist/Lqani-mac-*.zip
           compression-level: 0

@@ -92,7 +92,7 @@ import { JobPanel } from './job-panel';
         <div class="empty">
           <div class="hero-ico"><app-icon name="people" [size]="40" [stroke]="1.6" /></div>
           <h3>{{ a.t('See who is in your photos') }}</h3>
-          <p>{{ a.t('Face Search reads your folders and puts the photos of each person together. You only give the names.') }}</p>
+          <p>{{ a.t('Lqani reads your folders and puts the photos of each person together. You only give the names.') }}</p>
         </div>
       }
     </div>

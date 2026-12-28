@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Face Search - Linux launcher.
+# Lqani - Linux launcher.
 # First run: creates a private Python environment in ".venv" next to this file and
 # downloads the libraries (needs internet once, ~100 MB). Next runs start directly.
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
@@ -7,9 +7,9 @@ cd "$(dirname "$(readlink -f "$0")")" || exit 1
 say_error() {
     echo "ERROR: $1" >&2
     if command -v zenity >/dev/null 2>&1; then
-        zenity --error --title="Face Search" --text="$1" 2>/dev/null
+        zenity --error --title="Lqani" --text="$1" 2>/dev/null
     elif command -v kdialog >/dev/null 2>&1; then
-        kdialog --title "Face Search" --error "$1" 2>/dev/null
+        kdialog --title "Lqani" --error "$1" 2>/dev/null
     fi
 }
 
@@ -40,7 +40,7 @@ fi
 
 VENV=".venv"
 if ! "$VENV/bin/python" -c "import cv2, numpy, PIL, send2trash" >/dev/null 2>&1; then
-    echo "First start: preparing Face Search (downloading libraries, please wait)..."
+    echo "First start: preparing Lqani (downloading libraries, please wait)..."
     rm -rf "$VENV"
     if ! python3 -m venv "$VENV"; then
         say_error "Could not create the Python environment (python3-venv missing). Open a terminal and run:
@@ -49,7 +49,7 @@ $(install_hint)"
     fi
     if ! "$VENV/bin/python" -m pip install --quiet --upgrade pip ||
        ! "$VENV/bin/python" -m pip install --quiet opencv-python-headless numpy pillow send2trash; then
-        say_error "Downloading the libraries failed. Check the internet connection and start Face Search again."
+        say_error "Downloading the libraries failed. Check the internet connection and start Lqani again."
         rm -rf "$VENV"
         exit 1
     fi

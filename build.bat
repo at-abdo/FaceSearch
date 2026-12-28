@@ -1,12 +1,12 @@
 @echo off
 setlocal
 rem ======================================================================
-rem  Face Search - one-click build.  Double-click it, or run:  build.bat
+rem  Lqani - one-click build.  Double-click it, or run:  build.bat
 rem
 rem  Makes, in the "dist" folder:
-rem    FaceSearch-Setup-X.exe          Windows installer  (needs Inno Setup)
-rem    FaceSearch-portable-X.zip       Windows, no install (Face Search.exe + .bat)
-rem    FaceSearch-linux-X.tar.gz       Linux
+rem    Lqani-Setup-X.exe          Windows installer  (needs Inno Setup)
+rem    Lqani-portable-X.zip       Windows, no install (Lqani.exe + .bat)
+rem    Lqani-linux-X.tar.gz       Linux
 rem  X = the version written in the VERSION file.
 rem
 rem  Needs: Node.js, Python 3 (python.org), and Inno Setup 6 for the installer.
@@ -15,11 +15,11 @@ rem ======================================================================
 cd /d "%~dp0"
 set /p VERSION=<VERSION
 set "VERSION=%VERSION: =%"
-set "OUT=dist\FaceSearch"
+set "OUT=dist\Lqani"
 
 if not defined PY_HOME for /f "delims=" %%i in ('python -c "import sys;print(sys.base_prefix)"') do set "PY_HOME=%%i"
 if not exist "%PY_HOME%\pythonw.exe" ( echo Python not found. Install it from python.org ^(tick "Add to PATH"^). & goto :fail )
-echo Face Search %VERSION%   ^|   Python: %PY_HOME%
+echo Lqani %VERSION%   ^|   Python: %PY_HOME%
 
 rem ---------------------------------------------------------------- 1
 echo.
@@ -41,26 +41,26 @@ if errorlevel 1 goto :fail
 for %%f in (face_search.py engine.py analysis.py report.py updates.py watch.py win_integration.py face_search.ico VERSION LICENSE THIRD-PARTY.md) do copy /y %%f "%OUT%\app\" >nul
 xcopy /e /i /y /q models "%OUT%\app\models" >nul
 xcopy /e /i /y /q frontend\dist\frontend\browser "%OUT%\app\web" >nul
-copy /y "packaging\windows\Install Face Search.bat" "%OUT%\" >nul
+copy /y "packaging\windows\Install Lqani.bat" "%OUT%\" >nul
 copy /y "packaging\windows\LISEZ-MOI - READ ME.txt" "%OUT%\" >nul
 
-rem "Face Search.exe" launcher (C# compiler that comes with Windows)
+rem "Lqani.exe" launcher (C# compiler that comes with Windows)
 if not exist build mkdir build
-> build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyTitle("Face Search")]
->>build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyProduct("Face Search")]
+> build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyTitle("Lqani")]
+>>build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyProduct("Lqani")]
 >>build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyCompany("AT-ABDO")]
 >>build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyCopyright("AT-ABDO")]
->>build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyDescription("Face Search")]
+>>build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyDescription("Lqani")]
 >>build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyVersion("%VERSION%.0")]
 >>build\AssemblyInfo.cs echo [assembly: System.Reflection.AssemblyFileVersion("%VERSION%.0")]
-"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /win32icon:face_search.ico /out:"%OUT%\Face Search.exe" packaging\windows\FaceSearch.cs build\AssemblyInfo.cs
+"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /win32icon:face_search.ico /out:"%OUT%\Lqani.exe" packaging\windows\Lqani.cs build\AssemblyInfo.cs
 if errorlevel 1 goto :fail
 
 rem ---------------------------------------------------------------- 3
 echo.
 echo [3/5] Zipping the portable version...
-del /q "dist\FaceSearch-portable-*.zip" 2>nul
-"%SystemRoot%\System32\tar.exe" -a -c -f "dist\FaceSearch-portable-%VERSION%.zip" -C dist FaceSearch
+del /q "dist\Lqani-portable-*.zip" 2>nul
+"%SystemRoot%\System32\tar.exe" -a -c -f "dist\Lqani-portable-%VERSION%.zip" -C dist Lqani
 if errorlevel 1 goto :fail
 
 rem ---------------------------------------------------------------- 4
@@ -70,13 +70,13 @@ set "ISCC="
 for %%p in ("%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" "%ProgramFiles%\Inno Setup 6\ISCC.exe" "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe") do if exist %%p set "ISCC=%%~p"
 if not defined ISCC for /f "delims=" %%i in ('where iscc 2^>nul') do set "ISCC=%%i"
 if defined ISCC (
-    del /q "dist\FaceSearch-Setup-*.exe" 2>nul
-    "%ISCC%" /Q /DAppVersion=%VERSION% packaging\windows\FaceSearch.iss
+    del /q "dist\Lqani-Setup-*.exe" 2>nul
+    "%ISCC%" /Q /DAppVersion=%VERSION% packaging\windows\Lqani.iss
     if errorlevel 1 goto :fail
 ) else (
     echo   SKIPPED: Inno Setup is not installed. Install it once with:
     echo       winget install JRSoftware.InnoSetup
-    echo   then run build.bat again to get FaceSearch-Setup-%VERSION%.exe
+    echo   then run build.bat again to get Lqani-Setup-%VERSION%.exe
 )
 
 rem ---------------------------------------------------------------- 5

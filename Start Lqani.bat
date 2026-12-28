@@ -1,7 +1,7 @@
 @echo off
-title Face Search
+title Lqani
 cd /d "%~dp0"
-echo Starting Face Search... (the window can take a few seconds to appear)
+echo Starting Lqani... (the window can take a few seconds to appear)
 where python >nul 2>nul
 if errorlevel 1 (
     echo.
@@ -18,6 +18,6 @@ if errorlevel 1 (
 python face_search.py
 if errorlevel 1 (
     echo.
-    echo Face Search stopped with an error - see the message above.
+    echo Lqani stopped with an error - see the message above.
     pause
 )

@@ -1,7 +1,7 @@
 """
 macOS integration (used on Mac only):
   * the system's own windows to choose photos and folders (osascript, part of macOS)
-  * after an installation with Homebrew: "Face Search" in the user's Applications folder, so it opens
+  * after an installation with Homebrew: "Lqani" in the user's Applications folder, so it opens
     like any other app. It is a tiny app that starts the real one, and it never needs the administrator password.
 """
 import json
@@ -11,8 +11,9 @@ import re
 import shutil
 import subprocess
 
-NAME = "Face Search.app"
-BREW = re.compile(r"^(/.+)/Cellar/([^/]+)/[^/]+/(Face Search\.app)/")
+NAME = "Lqani.app"
+OLD_NAME = "Face Search.app"    # before 1.6.1
+BREW = re.compile(r"^(/.+)/Cellar/([^/]+)/[^/]+/(Lqani\.app)/")
 DIALOGS = {
     "files": """on run argv
 activate
@@ -72,8 +73,15 @@ def _target(shortcut):
         return None
 
 
-def shortcut_path():
-    return os.path.join(os.path.expanduser("~/Applications"), NAME)
+def shortcut_path(name=NAME):
+    return os.path.join(os.path.expanduser("~/Applications"), name)
+
+
+def _remove_old():
+    """The app with the old name in ~/Applications, only if we made it."""
+    old = shortcut_path(OLD_NAME)
+    if _target(old) is not None:
+        shutil.rmtree(old, ignore_errors=True)
 
 
 def ensure_installed(app_dir, data_dir):
@@ -91,6 +99,7 @@ def ensure_installed(app_dir, data_dir):
         if done == target or (os.path.exists(shortcut) and _target(shortcut) is None):
             return                                     # already done, or another app with this name: not ours
         make_shortcut(target, shortcut)
+        _remove_old()
         os.makedirs(data_dir, exist_ok=True)
         with open(state, "w", encoding="utf-8") as f:
             json.dump({"target": target}, f)
@@ -109,7 +118,7 @@ def make_shortcut(target, shortcut):
         os.makedirs(os.path.join(tmp, "Contents", d))
     with open(os.path.join(tmp, "Contents", "Info.plist"), "wb") as f:
         plistlib.dump(info, f)
-    shutil.copy2(os.path.join(src, "MacOS", "Face Search"), os.path.join(tmp, "Contents", "MacOS"))
+    shutil.copy2(os.path.join(src, "MacOS", "Lqani"), os.path.join(tmp, "Contents", "MacOS"))
     shutil.copy2(os.path.join(src, "Resources", "icon.icns"), os.path.join(tmp, "Contents", "Resources"))
     with open(os.path.join(tmp, "Contents", "Resources", "target"), "w", encoding="utf-8") as f:
         f.write(target)
@@ -123,6 +132,7 @@ def uninstall(data_dir):
     shortcut = shortcut_path()
     if _target(shortcut) is not None:
         shutil.rmtree(shortcut, ignore_errors=True)
+    _remove_old()
     try:
         os.remove(os.path.join(data_dir, "mac_shortcut.json"))
     except OSError:

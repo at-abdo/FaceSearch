@@ -1,4 +1,4 @@
-"""Shared by all tests: a throw-away data folder (your own Face Search data is never touched)."""
+"""Shared by all tests: a throw-away data folder (your own Lqani data is never touched)."""
 import atexit
 import os
 import shutil

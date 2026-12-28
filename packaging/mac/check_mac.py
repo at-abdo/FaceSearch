@@ -54,7 +54,7 @@ def processes(text):
 
 
 v = subprocess.run([command, "--version"], capture_output=True, text=True)
-check("version", v.stdout.startswith("Face Search "), v.stdout.strip() + v.stderr[-300:])
+check("version", v.stdout.startswith("Lqani "), v.stdout.strip() + v.stderr[-300:])
 
 album = os.path.join(tempfile.mkdtemp(), "Album été")
 shutil.copytree(photos, album)

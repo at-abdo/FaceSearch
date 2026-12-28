@@ -1,4 +1,4 @@
-// Face Search launcher ("Face Search.exe"): starts the bundled, signed Python with the app.
+// Lqani launcher ("Lqani.exe"): starts the bundled, signed Python with the app.
 // Built automatically by build.bat (the version info is added from the VERSION file).
 using System;
 using System.Diagnostics;
@@ -17,9 +17,9 @@ static class Launcher
 
         if (!File.Exists(python) || !File.Exists(script))
         {
-            MessageBox.Show("The \"app\" folder is missing.\n\nCopy the WHOLE FaceSearch folder, not only \"Face Search.exe\".\n\n" +
-                            "Le dossier \"app\" est introuvable.\nCopiez TOUT le dossier FaceSearch, pas seulement \"Face Search.exe\".",
-                            "Face Search", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show("The \"app\" folder is missing.\n\nCopy the WHOLE Lqani folder, not only \"Lqani.exe\".\n\n" +
+                            "Le dossier \"app\" est introuvable.\nCopiez TOUT le dossier Lqani, pas seulement \"Lqani.exe\".",
+                            "Lqani", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
 
@@ -33,7 +33,7 @@ static class Launcher
         }
         catch (Exception e)
         {
-            MessageBox.Show("Face Search could not start:\n" + e.Message, "Face Search",
+            MessageBox.Show("Lqani could not start:\n" + e.Message, "Lqani",
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }

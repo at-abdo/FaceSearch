@@ -1,4 +1,4 @@
-"""Builds dist/FaceSearch-mac-<AppleSilicon|Intel>-<version>.zip, with "Face Search.app" inside. Runs on a Mac only
+"""Builds dist/Lqani-mac-<AppleSilicon|Intel>-<version>.zip, with "Lqani.app" inside. Runs on a Mac only
 (GitHub does it for every release: .github/workflows/mac.yml). The interface must be built first."""
 import glob
 import hashlib
@@ -56,7 +56,7 @@ def main():
     arch = platform.machine()
     root = os.path.join(HERE, "build", "mac")
     shutil.rmtree(root, ignore_errors=True)
-    contents = os.path.join(root, "Face Search.app", "Contents")
+    contents = os.path.join(root, "Lqani.app", "Contents")
     res = os.path.join(contents, "Resources")
     os.makedirs(os.path.join(contents, "MacOS"))
     os.makedirs(DIST, exist_ok=True)
@@ -82,13 +82,13 @@ def main():
     run(py, "-m", "compileall", "-q", "--invalidation-mode", "unchecked-hash", app, std)
 
     run("clang", "-O2", "-Wall", "-Werror", "-arch", arch, "-mmacosx-version-min=" + OLDEST,
-        "-o", os.path.join(contents, "MacOS", "Face Search"), os.path.join(MAC, "launcher.c"))
+        "-o", os.path.join(contents, "MacOS", "Lqani"), os.path.join(MAC, "launcher.c"))
     with Image.open(os.path.join(MAC, "icon.png")) as icon:
         icon.save(os.path.join(res, "icon.icns"))
-    why = "Face Search reads the photos of the folders you choose. They never leave this Mac."
+    why = "Lqani reads the photos of the folders you choose. They never leave this Mac."
     with open(os.path.join(contents, "Info.plist"), "wb") as f:
         plistlib.dump({
-            "CFBundleName": "Face Search", "CFBundleDisplayName": "Face Search", "CFBundleExecutable": "Face Search",
+            "CFBundleName": "Lqani", "CFBundleDisplayName": "Lqani", "CFBundleExecutable": "Lqani",
             "CFBundleIdentifier": "io.github.at-abdo.facesearch", "CFBundlePackageType": "APPL", "CFBundleIconFile": "icon",
             "CFBundleShortVersionString": VERSION, "CFBundleVersion": VERSION, "CFBundleInfoDictionaryVersion": "6.0",
             "LSMinimumSystemVersion": OLDEST, "LSApplicationCategoryType": "public.app-category.photography",
@@ -129,7 +129,7 @@ def main():
     run("codesign", "--force", "--sign", "-", bundle)
     run("codesign", "--verify", "--deep", "--strict", bundle)
 
-    out = os.path.join(DIST, f"FaceSearch-mac-{KIND[arch]}-{VERSION}.zip")
+    out = os.path.join(DIST, f"Lqani-mac-{KIND[arch]}-{VERSION}.zip")
     if os.path.exists(out):
         os.remove(out)
     run("ditto", "-c", "-k", "--norsrc", "--noextattr", "--keepParent", bundle, out)

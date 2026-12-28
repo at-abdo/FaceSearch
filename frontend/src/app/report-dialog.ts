@@ -22,7 +22,7 @@ const ISSUES = 'https://github.com/at-abdo/FaceSearch/issues/new';
                 [placeholder]="a.t('For example: I clicked Search and nothing happened.')"></textarea>
       <p>{{ a.t('This will be added. It has no photo, name or folder:') }}</p>
       <pre dir="ltr" tabindex="0" [attr.aria-label]="a.t('Technical details')">{{ details() || '…' }}</pre>
-      <p class="about-small">{{ a.t('Nothing is sent by the app. Copy the report and send it to the person who gave you Face Search, or post it on GitHub (you need an account, and everyone can read it).') }}</p>
+      <p class="about-small">{{ a.t('Nothing is sent by the app. Copy the report and send it to the person who gave you Lqani, or post it on GitHub (you need an account, and everyone can read it).') }}</p>
       <div class="modal-actions">
         <button class="btn" (click)="copy(true)" [disabled]="!details()"><app-icon name="external" [size]="16" /> {{ a.t('Copy and open GitHub') }}</button>
         <button class="btn primary" (click)="copy()" [disabled]="!details()"><app-icon name="copy" [size]="16" /> {{ a.t('Copy the report') }}</button>

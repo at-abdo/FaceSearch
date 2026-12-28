@@ -191,7 +191,7 @@ class Report(Base):
             self.app.problems.add("people", e)
         self.app.problems.add_window(f"TypeError: x is undefined ({folder})", "at a.b (http://127.0.0.1:1/main-ABC.js:1:234)")
         text = F.FaceSearchApp().report()                           # still there after a restart
-        for s in ("Face Search " + F.app_version(), "Python", "3 times", "FileNotFoundError: 2", "test_privacy.py:", "main-ABC.js:1:234"):
+        for s in ("Lqani " + F.app_version(), "Python", "3 times", "FileNotFoundError: 2", "test_privacy.py:", "main-ABC.js:1:234"):
             self.assertIn(s, text)
         self.assertIn("Language: fr", self.app.report())
         for s in ("Holidays", "Fatima", "beach", common.TMP, "127.0.0.1"):

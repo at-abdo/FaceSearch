@@ -1,6 +1,6 @@
 """
-Windows integration for the portable Face Search folder (no installer .exe needed):
-  * Start menu + Desktop shortcuts with the Face Search icon
+Windows integration for the portable Lqani folder (no installer .exe needed):
+  * Start menu + Desktop shortcuts with the Lqani icon
   * an entry in Settings > Apps (with Uninstall)
 Shortcuts point to the bundled, signed pythonw.exe, so Smart App Control / SmartScreen accept them.
 """
@@ -11,7 +11,8 @@ import shutil
 import ctypes
 import subprocess
 
-APP_NAME = "Face Search"
+APP_NAME = "Lqani"
+OLD_NAME = "Face Search"         # the name before 1.6.1. Data folder and REG_KEY keep it, so nothing is lost or listed twice
 REG_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\FaceSearch"
 
 
@@ -39,6 +40,8 @@ def _paths(app_dir):
         "icon": os.path.join(app_dir, "face_search.ico"),
         "start_lnk": os.path.join(_folder(0x02), APP_NAME + ".lnk"),        # CSIDL_PROGRAMS
         "desktop_lnk": os.path.join(_folder(0x10), APP_NAME + ".lnk"),      # CSIDL_DESKTOPDIRECTORY
+        "old_start_lnk": os.path.join(_folder(0x02), OLD_NAME + ".lnk"),
+        "old_desktop_lnk": os.path.join(_folder(0x10), OLD_NAME + ".lnk"),
         "data": data,
         "state": os.path.join(data, "install.json"),
     }
@@ -46,7 +49,7 @@ def _paths(app_dir):
 
 def is_portable_bundle(app_dir):
     """True when running from the portable folder (python lives in app\\python).
-    False when installed by FaceSearch-Setup.exe: that installer makes its own shortcuts + uninstaller."""
+    False when installed by Lqani-Setup.exe: that installer makes its own shortcuts + uninstaller."""
     if os.path.exists(os.path.join(os.path.dirname(app_dir), "unins000.exe")):
         return False
     return (sys.platform == "win32" and
@@ -65,6 +68,19 @@ def _make_shortcuts(links, p):
                FS_ARGS=f'-E -s "{p["script"]}"', FS_WD=os.path.dirname(p["script"]), FS_ICON=p["icon"])
     subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ps],
                    env=env, capture_output=True, timeout=60, creationflags=0x08000000)  # CREATE_NO_WINDOW
+
+
+def _remove_old_shortcuts(links):
+    """Shortcuts with the old name, only if the portable version made them (the installer looks after its own)."""
+    ps = (
+        "$w = New-Object -ComObject WScript.Shell;"
+        "foreach ($l in $env:FS_LNKS.Split('|')) {"
+        " $s = $w.CreateShortcut($l);"
+        " if ($s.TargetPath -like '*\\app\\python\\pythonw.exe' -and $s.Arguments -like '*\\app\\face_search.py*')"
+        " { Remove-Item -LiteralPath $l } }"
+    )
+    subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ps],
+                   env=dict(os.environ, FS_LNKS="|".join(links)), capture_output=True, timeout=60, creationflags=0x08000000)
 
 
 def _register(p):
@@ -99,11 +115,15 @@ def ensure_installed(app_dir):
         links = []
         if moved or not os.path.exists(p["start_lnk"]):
             links.append(p["start_lnk"])
-        if moved:                                   # desktop icon only on install / after a move,
-            links.append(p["desktop_lnk"])          # so it isn't forced back if the user deleted it
+        old = [p[k] for k in ("old_start_lnk", "old_desktop_lnk") if os.path.exists(p[k])]
+        if moved or p["old_desktop_lnk"] in old and not os.path.exists(p["desktop_lnk"]) and links:
+            links.append(p["desktop_lnk"])          # desktop icon only on install, after a move or for the new name,
+                                                    # so it isn't forced back if the user deleted it
         if not links and not moved:
             return
         _make_shortcuts(links, p)
+        if old and all(os.path.exists(x) for x in links):
+            _remove_old_shortcuts(old)
         _register(p)
         os.makedirs(p["data"], exist_ok=True)
         with open(p["state"], "w", encoding="utf-8") as f:
@@ -123,8 +143,8 @@ def uninstall(app_dir):
     root.withdraw()
     root.attributes("-topmost", True)
     if not messagebox.askyesno(
-            APP_NAME, "Remove Face Search from this computer?\n\n"
-                      "Supprimer Face Search de cet ordinateur ?", parent=root):
+            APP_NAME, "Remove Lqani from this computer?\n\n"
+                      "Supprimer Lqani de cet ordinateur ?", parent=root):
         return
     for lnk in (p["start_lnk"], p["desktop_lnk"]):
         try:
@@ -145,4 +165,4 @@ def uninstall(app_dir):
         # wait until this process has exited, then remove the folder
         subprocess.Popen(f'cmd /c timeout /t 2 /nobreak >nul & rmdir /s /q "{folder}"',
                          creationflags=0x08000000, cwd=os.path.dirname(folder))
-    messagebox.showinfo(APP_NAME, "Face Search has been removed.\nFace Search a été supprimé.", parent=root)
+    messagebox.showinfo(APP_NAME, "Lqani has been removed.\nLqani a été supprimé.", parent=root)

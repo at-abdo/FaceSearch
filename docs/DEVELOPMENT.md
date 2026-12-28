@@ -1,4 +1,4 @@
-# Working on Face Search
+# Working on Lqani
 
 ## Project layout
 
@@ -15,10 +15,10 @@
 | `frontend/` | Interface (Angular) |
 | `models/` | The two face AI models (`.onnx`) |
 | `icon.svg`, `face_search.ico` | App icon |
-| `packaging/windows/` | `Face Search.exe` launcher source, installer script (Inno Setup), `.bat`, user guide |
+| `packaging/windows/` | `Lqani.exe` launcher source, installer script (Inno Setup), `.bat`, user guide |
 | `packaging/linux/` | Linux launcher scripts + guide |
 | `packaging/mac/`, `packaging/build_mac.py` | Mac app: launcher, icon, exact library versions, Homebrew recipe, and the checks run on real Macs |
-| `Formula/facesearch.rb` | Homebrew recipe. GitHub writes it for each release: don't edit it |
+| `Formula/lqani.rb` | Homebrew recipe. GitHub writes it for each release: don't edit it |
 | `build.bat` | **Builds everything** into `dist/` |
 | `VERSION` | Version number used by the build |
 | `tests/` | Automatic tests |
@@ -37,7 +37,13 @@ cd frontend; npm install; npx ng build; cd ..
 python face_search.py
 ```
 
-`Start Face Search.bat` does the same with a double-click once the interface is built.
+`Start Lqani.bat` does the same with a double-click once the interface is built.
+
+## The old name
+
+The app was called "Face Search" until 1.6.0. These keep the old name on purpose, so that an update loses nothing: the data folder (`FaceSearch`), the hidden `.facesearch_cache.npz` files, the installer's `AppId`, the Settings › Apps key, the Mac bundle identifier, and the file `face_search.py` (existing shortcuts open it).
+
+With Homebrew, `formula_renames.json` moves `facesearch` to `lqani`. Homebrew's [trust](https://docs.brew.sh/Tap-Trust) doesn't follow a rename, so those users must run `brew trust --formula at-abdo/facesearch/lqani` once (see the README). `check_brew.sh` tests these same steps.
 
 ## Tests
 
@@ -45,7 +51,7 @@ python face_search.py
 python -m unittest discover -s tests
 ```
 
-It takes a few seconds and uses a temporary folder: your own Face Search data and Recycle Bin are not touched. GitHub runs the same tests on Windows and Linux for every pull request. If one fails, nothing is built or released.
+It takes a few seconds and uses a temporary folder: your own Lqani data and Recycle Bin are not touched. GitHub runs the same tests on Windows and Linux for every pull request. If one fails, nothing is built or released.
 
 ## How accurate is it?
 
@@ -84,15 +90,15 @@ winget install JRSoftware.InnoSetup
 
 | File | For |
 |---|---|
-| `FaceSearch-Setup-1.0.1.exe` | **Installer**: Next › Install, adds Start menu / Desktop icons and an uninstaller |
-| `FaceSearch-portable-1.0.1.zip` | No install: unzip, double-click `Face Search.exe` (or `Install Face Search.bat`) |
-| `FaceSearch-linux-1.0.1.tar.gz` | Linux |
+| `Lqani-Setup-1.0.1.exe` | **Installer**: Next › Install, adds Start menu / Desktop icons and an uninstaller |
+| `Lqani-portable-1.0.1.zip` | No install: unzip, double-click `Lqani.exe` (or `Install Lqani.bat`) |
+| `Lqani-linux-1.0.1.tar.gz` | Linux |
 
 ### Or let GitHub build it
 
 After you push, GitHub builds everything automatically. See `.github/workflows/build.yml`.
 
-- **Every push** to `main`: open the **Actions** tab, click the run, and download **FaceSearch** under *Artifacts*.
+- **Every push** to `main`: open the **Actions** tab, click the run, and download **Lqani** under *Artifacts*.
 - **A release with download links:**
 
   ```powershell
@@ -106,7 +112,7 @@ After you push, GitHub builds everything automatically. See `.github/workflows/b
 
 The Mac app can only be built on a Mac. GitHub does it, so you don't need one. On a Mac: build the interface, `pip install pillow`, then `python packaging/build_mac.py`.
 
-After a release, GitHub updates `Formula/facesearch.rb` on `main`, so `brew upgrade` finds the new version. Pull before you continue working.
+After a release, GitHub updates `Formula/lqani.rb` on `main`, so `brew upgrade` finds the new version. Pull before you continue working.
 
 Sometimes GitHub has no free Mac and a "mac" job is cancelled. Nothing is published then: open the run and choose **Re-run failed jobs**.
 
@@ -121,8 +127,8 @@ The `.exe` files are not digitally signed. A certificate costs money; for exampl
 | Windows | What users see | What to do |
 |---|---|---|
 | Windows 10 / 11 (normal) | "Windows protected your PC" (SmartScreen) | Click **More info** › **Run anyway**. This is needed only once. |
-| Windows 11 with **Smart App Control** on | "An Application Control policy has blocked this file" | Use the portable zip and double-click **`Install Face Search.bat`**. It runs the signed Python inside the app, so it is not blocked. |
+| Windows 11 with **Smart App Control** on | "An Application Control policy has blocked this file" | Use the portable zip and double-click **`Install Lqani.bat`**. It runs the signed Python inside the app, so it is not blocked. |
 
 Don't tell users to turn off Smart App Control. Once it is off, Windows can't turn it back on without a reset. The `.bat` avoids the problem.
 
-With a code-signing certificate, sign `Face Search.exe` and the Setup.exe (`signtool sign …`). Smart App Control then accepts them. SmartScreen can still warn for a while, until enough people have downloaded the app.
+With a code-signing certificate, sign `Lqani.exe` and the Setup.exe (`signtool sign …`). Smart App Control then accepts them. SmartScreen can still warn for a while, until enough people have downloaded the app.

@@ -1,5 +1,5 @@
 """
-Face Search analysis on top of engine.py: matching one or several people, grouping all the
+Lqani analysis on top of engine.py: matching one or several people, grouping all the
 faces of a folder by person, finding duplicate photos, and exporting an album (ZIP / PDF).
 """
 import io

@@ -1,5 +1,5 @@
 """
-Face Search engine: image loading, face detection/recognition, per-folder cache,
+Lqani engine: image loading, face detection/recognition, per-folder cache,
 and file helpers (copy, move to Recycle Bin/Trash, reveal in file manager).
 No UI code here - the UI is the Angular app served by face_search.py.
 """
