@@ -1,20 +1,20 @@
 # Written by packaging/mac/make_formula.py for each release: don't edit.
 class Lqani < Formula
   desc "Find every photo of someone in your folders, privately on your Mac"
-  homepage "https://github.com/at-abdo/FaceSearch"
-  version "1.6.1"
+  homepage "https://github.com/at-abdo/Lqani"
+  version "1.6.2"
   license "MIT"
 
   depends_on macos: :sequoia
 
   on_arm do
-    url "https://github.com/at-abdo/FaceSearch/releases/download/v1.6.1/Lqani-mac-AppleSilicon-1.6.1.zip"
-    sha256 "0ee035ac1beba23db250a3c80064e9ac3469a3620afef11e2d0c1fb04e1a42c8"
+    url "https://github.com/at-abdo/Lqani/releases/download/v1.6.2/Lqani-mac-AppleSilicon-1.6.2.zip"
+    sha256 "67261529ea5d492adc2b3551dbf4baa9a57d017fd810a87d5dbc742fec7a69ce"
   end
 
   on_intel do
-    url "https://github.com/at-abdo/FaceSearch/releases/download/v1.6.1/Lqani-mac-Intel-1.6.1.zip"
-    sha256 "55a80da7df5176eadb11ee780541049a2ffb136b9c5e52d1b6173b2fe7734c65"
+    url "https://github.com/at-abdo/Lqani/releases/download/v1.6.2/Lqani-mac-Intel-1.6.2.zip"
+    sha256 "022b6f066f85fca6613d2c004f731e0156475778b9bf9c351ed2b9f42c56832e"
   end
 
   # the app stays exactly as it was built and tested
