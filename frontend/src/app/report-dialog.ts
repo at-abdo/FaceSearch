@@ -2,7 +2,7 @@ import { Component, computed, ElementRef, input, OnInit, output, signal, viewChi
 import type { App } from './app';
 import { Icon } from './icon';
 
-const ISSUES = 'https://github.com/at-abdo/FaceSearch/issues/new';
+const ISSUES = 'https://github.com/at-abdo/Lqani/issues/new';
 
 /** Shows the text of a report. The app never sends it: the user copies it. */
 @Component({

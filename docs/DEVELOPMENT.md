@@ -43,6 +43,8 @@ python face_search.py
 
 The app was called "Face Search" until 1.6.0. These keep the old name on purpose, so that an update loses nothing: the data folder (`FaceSearch`), the hidden `.facesearch_cache.npz` files, the installer's `AppId`, the Settings › Apps key, the Mac bundle identifier, and the file `face_search.py` (existing shortcuts open it).
 
+The repository was called `FaceSearch` until 1.6.1. GitHub redirects the old address, and the apps and Homebrew installs up to 1.6.1 depend on it: never create another repository with that name.
+
 With Homebrew, `formula_renames.json` moves `facesearch` to `lqani`. Homebrew's [trust](https://docs.brew.sh/Tap-Trust) doesn't follow a rename, so those users must run `brew trust --formula at-abdo/facesearch/lqani` once (see the README). `check_brew.sh` tests these same steps.
 
 ## Tests

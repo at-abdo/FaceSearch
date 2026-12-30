@@ -6,9 +6,9 @@
 
 **Find every photo of someone in your folders. Your photos never leave your computer.**
 
-[![Build](https://github.com/at-abdo/FaceSearch/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/at-abdo/FaceSearch/actions/workflows/build.yml)
+[![Build](https://github.com/at-abdo/Lqani/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/at-abdo/Lqani/actions/workflows/build.yml)
 
-### [⬇ Download for Windows, Mac or Linux](https://github.com/at-abdo/FaceSearch/releases/latest)
+### [⬇ Download for Windows, Mac or Linux](https://github.com/at-abdo/Lqani/releases/latest)
 
 Free · Works offline · English, Français, العربية
 
@@ -39,7 +39,7 @@ Free · Works offline · English, Français, العربية
 
 > **Lqani** (لقاني) is Moroccan Darija for "he found me". Before version 1.6.1, the app was called **Face Search**. Updating keeps your people, favorites and settings.
 
-Get the files from the [latest release](https://github.com/at-abdo/FaceSearch/releases/latest).
+Get the files from the [latest release](https://github.com/at-abdo/Lqani/releases/latest).
 
 | System | File | How |
 |---|---|---|
@@ -53,7 +53,7 @@ Get the files from the [latest release](https://github.com/at-abdo/FaceSearch/re
 **With Homebrew (recommended).** If you don't have it, install it from [brew.sh](https://brew.sh). Then, in the Terminal app:
 
 ```sh
-brew tap at-abdo/lqani https://github.com/at-abdo/FaceSearch
+brew tap at-abdo/lqani https://github.com/at-abdo/Lqani
 brew install at-abdo/lqani/lqani
 lqani
 ```

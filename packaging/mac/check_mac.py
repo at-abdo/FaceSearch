@@ -84,7 +84,7 @@ try:
     check("secure internet connection (update check)", True)
 except urllib.error.HTTPError as e:
     try:                                               # what does GitHub really answer?
-        urllib.request.urlopen("https://api.github.com/repos/at-abdo/FaceSearch/releases/latest", timeout=20).close()
+        urllib.request.urlopen("https://api.github.com/repos/at-abdo/Lqani/releases/latest", timeout=20).close()
         code = 200
     except urllib.error.HTTPError as g:
         code = g.code
