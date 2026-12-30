@@ -9,7 +9,7 @@ import sys
 TEMPLATE = '''# Written by packaging/mac/make_formula.py for each release: don't edit.
 class Lqani < Formula
   desc "Find every photo of someone in your folders, privately on your Mac"
-  homepage "https://github.com/at-abdo/FaceSearch"
+  homepage "https://github.com/at-abdo/Lqani"
   version "{version}"
   license "MIT"
 

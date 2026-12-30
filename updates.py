@@ -11,8 +11,8 @@ import threading
 import time
 import urllib.request
 
-REPO = "https://github.com/at-abdo/FaceSearch"
-LATEST_URL = "https://api.github.com/repos/at-abdo/FaceSearch/releases/latest"
+REPO = "https://github.com/at-abdo/Lqani"
+LATEST_URL = "https://api.github.com/repos/at-abdo/Lqani/releases/latest"
 EVERY_SEC = 24 * 3600
 
 

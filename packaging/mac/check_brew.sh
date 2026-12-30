@@ -41,7 +41,7 @@ echo "--- update from Face Search 1.6.0 (the name before 1.6.1)"
 brew untap at-abdo/lqani
 OLD=$(mktemp -d)/tap
 mkdir -p "$OLD/Formula"
-curl -fsSL -o "$OLD/Formula/facesearch.rb" https://raw.githubusercontent.com/at-abdo/FaceSearch/79ece93/Formula/facesearch.rb
+curl -fsSL -o "$OLD/Formula/facesearch.rb" https://raw.githubusercontent.com/at-abdo/Lqani/79ece93/Formula/facesearch.rb
 git -C "$OLD" init -q
 git -C "$OLD" add .
 git -C "$OLD" -c user.name=test -c user.email=test@example.com commit -qm old

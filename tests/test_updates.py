@@ -37,7 +37,7 @@ class Asking(unittest.TestCase):
             u.start_if_due().join(5)
             self.assertEqual(f.call_count, 1)
             self.assertEqual(u.public()["available"], "1.3.0")
-            self.assertEqual(u.public()["url"], "https://github.com/at-abdo/FaceSearch/releases/tag/v1.3.0")
+            self.assertEqual(u.public()["url"], "https://github.com/at-abdo/Lqani/releases/tag/v1.3.0")
 
     def test_offline_is_silent(self):
         with mock.patch("updates.fetch_latest", side_effect=OSError):
