@@ -2,19 +2,19 @@
 class Lqani < Formula
   desc "Find every photo of someone in your folders, privately on your Mac"
   homepage "https://github.com/at-abdo/Lqani"
-  version "1.6.2"
+  version "1.7.0"
   license "MIT"
 
   depends_on macos: :sequoia
 
   on_arm do
-    url "https://github.com/at-abdo/Lqani/releases/download/v1.6.2/Lqani-mac-AppleSilicon-1.6.2.zip"
-    sha256 "67261529ea5d492adc2b3551dbf4baa9a57d017fd810a87d5dbc742fec7a69ce"
+    url "https://github.com/at-abdo/Lqani/releases/download/v1.7.0/Lqani-mac-AppleSilicon-1.7.0.zip"
+    sha256 "2eaaa69e8d4b8cb7ea47b1b5ee85d4aef237cabc7b15e92db62789a76e2fb649"
   end
 
   on_intel do
-    url "https://github.com/at-abdo/Lqani/releases/download/v1.6.2/Lqani-mac-Intel-1.6.2.zip"
-    sha256 "022b6f066f85fca6613d2c004f731e0156475778b9bf9c351ed2b9f42c56832e"
+    url "https://github.com/at-abdo/Lqani/releases/download/v1.7.0/Lqani-mac-Intel-1.7.0.zip"
+    sha256 "4dc10b2264fbf7ed8c19842bbb8b16e85d3b975d4767326a050ef09a7f7a4898"
   end
 
   # the app stays exactly as it was built and tested
