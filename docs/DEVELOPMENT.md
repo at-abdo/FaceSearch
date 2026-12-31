@@ -21,6 +21,7 @@
 | `Formula/lqani.rb` | Homebrew recipe. GitHub writes it for each release: don't edit it |
 | `build.bat` | **Builds everything** into `dist/` |
 | `VERSION` | Version number used by the build |
+| `CLAUDE.md` | Short summary of the project, to start quickly |
 | `tests/` | Automatic tests |
 | `docs/` | This page and the README pictures |
 | `.github/workflows/tests.yml` | Tests on every pull request, and before every build |
