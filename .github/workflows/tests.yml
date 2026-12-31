@@ -42,3 +42,5 @@ jobs:
         working-directory: frontend
       - run: npx ng build
         working-directory: frontend
+      - run: npm run build:web
+        working-directory: frontend

@@ -1,4 +1,4 @@
-import { Injectable } from '@angular/core';
+import { Injectable, signal } from '@angular/core';
 
 export interface Ref {
   id: string;
@@ -219,6 +219,10 @@ export class Api {
   /** language of the native file dialogs */
   lang = 'en';
   readonly token = new URLSearchParams(location.search).get('t') ?? '';
+  /** true in the web version (see src/web), which can't use the folders of the computer */
+  readonly web: boolean = false;
+  /** web version: percent of the face models downloaded, or null */
+  readonly loading = signal<number | null>(null);
 
   private async req<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
     const raw = body instanceof Blob;
@@ -302,6 +306,11 @@ export class Api {
   }
 
   pickFolder() { return this.req<{ folders: string[] }>('POST', 'folders/pick'); }
+  /** web version: single photos instead of a folder, and the sample paintings */
+  async pickPhotos() { return { folders: [] as string[] }; }
+  async useSamples() { return { groups: [] as Group[], folders: [] as string[] }; }
+  /** web version: number of photos in this folder */
+  folderNote(_: string): number | null { return null; }
   addFolder(folder: string) { return this.req<{ folders: string[] }>('POST', 'folders', { folder }); }
   removeFolder(folder: string) { return this.req<{ folders: string[] }>('POST', 'folders/remove', { folder }); }
   setAutoUpdate(auto: boolean) { return this.req<Update>('POST', 'updates', { auto }); }

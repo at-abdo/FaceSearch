@@ -8,7 +8,7 @@
 
 [![Build](https://github.com/at-abdo/Lqani/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/at-abdo/Lqani/actions/workflows/build.yml)
 
-### [⬇ Download for Windows, Mac or Linux](https://github.com/at-abdo/Lqani/releases/latest)
+### [⬇ Download for Windows, Mac or Linux](https://github.com/at-abdo/Lqani/releases/latest) · [▶ Try it in your browser](https://at-abdo.github.io/Lqani/)
 
 Free · Works offline · English, Français, العربية
 
@@ -34,6 +34,13 @@ Free · Works offline · English, Français, العربية
 | ![People saved by name and groups of faces](docs/people.webp) | ![Identical photos side by side](docs/duplicates.webp) |
 | **Results** | **Dark theme** |
 | ![Photos found for one person](docs/results.webp) | ![The same results in the dark theme](docs/dark.webp) |
+
+## Try it in your browser
+
+Open **[at-abdo.github.io/Lqani](https://at-abdo.github.io/Lqani/)**, on a computer or a phone. You can try it with sample paintings, or choose your own photos.
+Your browser does all the work: your photos are not uploaded, and everything is forgotten when you close the page. The first search downloads about 55 MB.
+
+The app you install does more: it is faster, remembers people and favorites, works offline, searches in videos, and can delete photos.
 
 ## Install
 
@@ -89,6 +96,7 @@ It doesn't open the library of the Photos app: export your photos to a folder fi
 - On Linux, the first start downloads the libraries the app needs.
 - Search data is kept in a small hidden file inside each folder you search (`.facesearch_cache.npz`). Saved people, your answers about faces, recent faces and favorites are in `%LOCALAPPDATA%\FaceSearch` on Windows, `~/Library/Application Support/FaceSearch` on Mac, and `~/.local/share/facesearch` on Linux.
 - To delete all of it except your favorites and settings, open **Settings › Privacy** and choose **Erase all face data**. Do this before you uninstall, because uninstalling doesn't remove the hidden files in your photo folders.
+- The web version does everything in your browser and keeps only your language and display choices. GitHub hosts the page, so it sees your internet address.
 - **Report a problem** prepares a text without photos, names or folders. The app never sends it: you read it, copy it, and choose who gets it.
 
 Face recognition makes mistakes. Check the results before you delete or share anything, and respect the privacy of the people in your photos.

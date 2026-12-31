@@ -13,6 +13,7 @@
 | `win_integration.py` | Windows Start menu / Desktop shortcuts + Settings › Apps entry (portable version) |
 | `mac_integration.py` | Mac: the system's windows to choose files, and the app in `~/Applications` after a Homebrew install |
 | `frontend/` | Interface (Angular) |
+| `frontend/src/web/`, `frontend/samples/` | The web version, and its sample paintings |
 | `models/` | The two face AI models (`.onnx`) |
 | `icon.svg`, `face_search.ico` | App icon |
 | `packaging/windows/` | `Lqani.exe` launcher source, installer script (Inno Setup), `.bat`, user guide |
@@ -27,6 +28,7 @@
 | `.github/workflows/tests.yml` | Tests on every pull request, and before every build |
 | `.github/workflows/mac.yml` | Builds the Mac app, uses it, and installs it with Homebrew, on real Macs |
 | `.github/workflows/build.yml` | Automatic build and release on GitHub |
+| `.github/workflows/pages.yml` | Puts the web version online |
 
 `dist/`, `node_modules/` and other generated files are not committed (see `.gitignore`).
 
@@ -39,6 +41,30 @@ python face_search.py
 ```
 
 `Start Lqani.bat` does the same with a double-click once the interface is built.
+
+## The web version
+
+https://at-abdo.github.io/Lqani/ is the same interface, without Python. `main.web.ts` replaces `Api` with `WebApi`, which does the work in the browser.
+
+| File in `frontend/src/web/` | What it does | Same rules as |
+|---|---|---|
+| `web-api.ts` | Everything the server does. All in memory: nothing is kept or sent | `face_search.py` |
+| `engine.worker.ts` | Finds and reads faces with the same two models (ONNX Runtime Web), in background workers | `engine.py` |
+| `analysis.ts` | Matching, groups and duplicates | `analysis.py` |
+| `zip.ts` | Downloads | |
+| `samples.json` | The sample paintings, and the face searched by "Try it" | |
+
+If you change a matching rule in Python, change it here too. On the sample paintings, both versions give the same scores to within 0.01.
+
+What a web page can't do (delete, videos, watch folders, PDF) is hidden with `api.web` in the screens.
+
+Try it on your computer:
+
+```powershell
+cd frontend; npm run build:web; python -m http.server 8808 --bind 127.0.0.1 --directory dist/web
+```
+
+Then open http://127.0.0.1:8808. GitHub puts it online when `main` changes in `frontend/` or `models/`. This needs **Settings › Pages › Source: GitHub Actions** in the repository.
 
 ## The old name
 

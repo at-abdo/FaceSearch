@@ -10,6 +10,7 @@ Details are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (every file, build, te
 - **Lqani** (لقاني, "he found me" in Moroccan Darija) finds every photo of a person in the user's folders, by face.
 - Everything stays on the user's computer. It works offline and is free (MIT licence). Developer: AT-ABDO.
 - Windows, Linux and Mac (macOS 15 or newer). Interface in English, French and Arabic.
+- A web version runs in the browser: https://at-abdo.github.io/Lqani/
 - It was called **Face Search** before 1.6.1.
 - Code: https://github.com/at-abdo/Lqani. Downloads: https://github.com/at-abdo/Lqani/releases/latest
 
@@ -19,6 +20,8 @@ Details are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (every file, build, te
 2. The interface (`frontend/`, Angular) talks to it through `/api/...`.
 3. `engine.py` finds the faces (OpenCV: YuNet, then SFace) and keeps the results in a hidden `.facesearch_cache.npz` in each folder, so the next search is fast.
 4. `analysis.py` compares faces, groups people and finds duplicates.
+
+The **web version** is the same interface with `frontend/src/web/` in place of Python: same models and rules, all in the visitor's browser. See DEVELOPMENT.md.
 
 The server uses only Python's standard library, plus OpenCV, numpy, Pillow and pillow-heif. Don't add a web framework.
 
@@ -38,7 +41,8 @@ The user's data (people, favorites, settings) is in:
 | Colors and style | `frontend/src/styles.css` |
 | A text | The English text in the screen, then its translation in `i18n.ts` (French) and `i18n-ar.ts` (Arabic). A test fails if one is missing |
 | Calls between the interface and Python | `frontend/src/app/api.ts` and `make_handler` in `face_search.py` |
-| How strict the matching is | `analysis.py`. Measure the accuracy again first (see DEVELOPMENT.md) |
+| The web version | `frontend/src/web/`, and the `api.web` conditions in the screens |
+| How strict the matching is | `analysis.py`, and `frontend/src/web/analysis.ts` with the same rules. Measure the accuracy again first (see DEVELOPMENT.md) |
 | Windows installer, Linux or Mac package | `packaging/` |
 | Automatic tests, build and release | `.github/workflows/` |
 
@@ -67,6 +71,7 @@ cd frontend; npm install; npx ng build; cd ..
 |---|---|
 | Run the app from the code | `python face_search.py` |
 | Rebuild the interface after a change | `cd frontend; npx ng build; cd ..` |
+| Build the web version | `cd frontend; npm run build:web; cd ..` |
 | Run the tests (they never touch your own data) | `python -m unittest discover -s tests` |
 | Build the Windows and Linux files into `dist/` | `.\build.bat` |
 
