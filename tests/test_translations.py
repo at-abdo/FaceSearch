@@ -30,6 +30,9 @@ def used():
                 i += 1
             keys |= strings(src[m.end():i - 1])
     keys |= set(re.findall(r'ApiError\(\d+, "([^"]+)"', read(common.ROOT, "face_search.py")))
+    web = os.path.join(APP, "..", "web")                       # errors of the web version
+    for name in os.listdir(web):
+        keys |= set(re.findall(r"new Error\('([^']+)'", read(web, name)))
     keys -= {"1.0.0", ", "}
     # one lowercase word is a code value ('search', 'pdf'), not a text
     return {k for k in keys if len(k) > 1 and not re.fullmatch(r"[a-z]+[A-Za-z]*", k)}

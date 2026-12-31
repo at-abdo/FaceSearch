@@ -22,8 +22,9 @@ const PAGE = 60;
   <div class="scroller" (scroll)="more($event)">
     @if (groups().length) {
       <div class="dup-help">
-        <p>{{ a.t('Tick the copies to delete. The best copy comes first, and one copy of each photo always stays.') }}</p>
-        <button class="btn" (click)="pickExact()"><app-icon name="check" [size]="16" /> {{ a.t('Tick all identical copies') }}</button>
+        <p>{{ a.api.web ? a.t('The best copy comes first. The app for your computer can also delete the others.')
+              : a.t('Tick the copies to delete. The best copy comes first, and one copy of each photo always stays.') }}</p>
+        @if (!a.api.web) { <button class="btn" (click)="pickExact()"><app-icon name="check" [size]="16" /> {{ a.t('Tick all identical copies') }}</button> }
         @if (count()) { <button class="link" (click)="picked.set(emptySet())">{{ a.t('Clear selection') }}</button> }
       </div>
       @for (g of groups().slice(0, shown()); track g.photos[0].id) {
@@ -39,9 +40,9 @@ const PAGE = 60;
                 <div class="meta">
                   <span class="name" [title]="p.name">{{ p.name }}</span>
                   <span class="sub" [title]="p.folder">{{ a.shortFolder(p.folder) }}</span>
-                  <span class="sub"><bdi>{{ a.size(p.size) }}</bdi>@if (p.w) { · <bdi>{{ p.w }} × {{ p.h }}</bdi> } · {{ a.date(p.taken) }}</span>
+                  <span class="sub"><bdi>{{ a.size(p.size) }}</bdi>@if (p.w) { · <bdi>{{ p.w }} × {{ p.h }}</bdi> }@if (p.taken) { · {{ a.date(p.taken) }} }</span>
                 </div>
-                <label class="dup-check"><input type="checkbox" [checked]="picked().has(p.id)" (change)="toggle(g, p, $any($event.target))" /> {{ a.t('Delete this copy') }}</label>
+                @if (!a.api.web) { <label class="dup-check"><input type="checkbox" [checked]="picked().has(p.id)" (change)="toggle(g, p, $any($event.target))" /> {{ a.t('Delete this copy') }}</label> }
               </article>
             }
           </div>

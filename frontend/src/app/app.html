@@ -1,4 +1,4 @@
-<div class="shell" [class.full]="page() !== 'search'" [attr.inert]="welcome() ? '' : null">
+<div class="shell" (scroll)="onScroll($event)" [class.full]="page() !== 'search'" [attr.inert]="welcome() ? '' : null">
   <!-- ============================================================ NAVIGATION -->
   <nav class="rail" [attr.aria-label]="t('Pages')">
     <img class="rail-logo" src="icon.svg" alt="Lqani" width="40" height="40" />
@@ -159,6 +159,7 @@
 
     <footer class="side-foot">
       <div class="privacy"><app-icon name="shield" [size]="16" /> {{ t('100% private — your photos never leave this computer.') }}</div>
+      @if (api.web) { <a class="link small" href="https://github.com/at-abdo/Lqani/releases/latest" target="_blank" rel="noopener noreferrer"><app-icon name="download" [size]="13" /> {{ t('Get the free app for Windows, Mac and Linux') }}</a> }
       <div class="prefs">
         <div class="seg" role="group" [attr.aria-label]="t('Language')">
           <button [class.on]="lang() === 'en'" (click)="lang.set('en')">EN</button>
@@ -193,11 +194,14 @@
           <button [class.on]="density() === 'l'" (click)="density.set('l')"><app-icon name="gridL" [size]="16" /></button>
         </div>
         <div class="spacer"></div>
-        <button class="btn" (click)="copy('pick')" [disabled]="!visible().length || copying() || scanning()">
-          <app-icon name="copy" [size]="16" /> {{ t('Copy to…') }}
-        </button>
+        @if (!api.web) {
+          <button class="btn" (click)="copy('pick')" [disabled]="!visible().length || copying() || scanning()">
+            <app-icon name="copy" [size]="16" /> {{ t('Copy to…') }}
+          </button>
+        }
         <button class="btn primary" (click)="copy('matched')" [disabled]="!visible().length || copying() || scanning()">
-          @if (copying()) { <span class="spinner light"></span> {{ t('Copying…') }} }
+          @if (api.web) { @if (copying()) { <span class="spinner light"></span> } @else { <app-icon name="download" [size]="16" /> } {{ t('Download') }} }
+          @else if (copying()) { <span class="spinner light"></span> {{ t('Copying…') }} }
           @else { <app-icon name="folder" [size]="16" /> {{ t("Copy to 'matched' folder") }} }
         </button>
       }
@@ -229,7 +233,7 @@
       </div>
     }
 
-    @if (scanning()) {
+    @if (api.loading() === null && scanning()) {
       <div class="progress-card">
         <div class="progress-top">
           <span class="pulse"></span>
@@ -271,6 +275,12 @@
           <img class="hero-logo" src="icon.svg" alt="" width="112" height="112" />
           <h3>{{ t('Ready when you are') }}</h3>
           <p>{{ t('Add a face, choose a folder, then search. Matching photos appear here as they are found.') }}</p>
+          @if (api.web) {
+            <button class="btn big primary try" (click)="trySamples()" [disabled]="addingRef() || !!status().busy">
+              @if (addingRef()) { <span class="spinner light"></span> } @else { <app-icon name="sparkle" [size]="18" /> } {{ t('Try it: find Van Gogh in sample paintings') }}
+            </button>
+            <p class="about-small">{{ t('The first time, your browser downloads the face search (about 55 MB). Your photos are never uploaded.') }}</p>
+          }
           <ol class="how">
             <li><span><app-icon name="user" [size]="18" /></span>{{ t('Add the face') }}</li>
             <li><span><app-icon name="folder" [size]="18" /></span>{{ t('Pick the folder') }}</li>
@@ -314,12 +324,14 @@
                   <button (click)="cardAction($event, 'remove', it)" [title]="t('Not this person — remove from results')">
                     <app-icon name="minus" [size]="16" />
                   </button>
-                  <button (click)="cardAction($event, 'reveal', it)" [title]="t('Show in folder')">
-                    <app-icon name="external" [size]="16" />
-                  </button>
-                  <button class="danger" (click)="cardAction($event, 'delete', it)" [title]="t('Delete')">
-                    <app-icon name="trash" [size]="16" />
-                  </button>
+                  @if (!api.web) {
+                    <button (click)="cardAction($event, 'reveal', it)" [title]="t('Show in folder')">
+                      <app-icon name="external" [size]="16" />
+                    </button>
+                    <button class="danger" (click)="cardAction($event, 'delete', it)" [title]="t('Delete')">
+                      <app-icon name="trash" [size]="16" />
+                    </button>
+                  }
                 </div>
               </div>
               <div class="meta">
@@ -342,7 +354,7 @@
         <button class="btn ghost-light" (click)="favoriteSelected()"><app-icon name="star" [size]="16" /> {{ t('Favorite') }}</button>
         <button class="btn ghost-light" (click)="openCatPicker(selectedIdsPublic())"><app-icon name="folderPlus" [size]="16" /> {{ t('Category') }}</button>
         <button class="btn ghost-light" (click)="removeSelected()"><app-icon name="minus" [size]="16" /> {{ t('Remove from results') }}</button>
-        <button class="btn danger" (click)="deleteSelected()"><app-icon name="trash" [size]="16" /> {{ t('Delete') }}</button>
+        @if (!api.web) { <button class="btn danger" (click)="deleteSelected()"><app-icon name="trash" [size]="16" /> {{ t('Delete') }}</button> }
       </div>
     }
   </main>
@@ -483,6 +495,7 @@
           <ng-container *ngTemplateOutlet="folderBlock" />
         </section>
 
+        @if (!api.web) {
         <section class="about-card">
           <h3><app-icon name="clock" [size]="18" /> {{ t('New photos') }}</h3>
           <label class="switch">
@@ -493,6 +506,7 @@
           <p class="about-small">{{ t('While Lqani is open, it looks for new photos in your folders every minute and reads them gently, so your next search is faster. Everything stays on this computer.') }}</p>
           @if (status().watch.active && status().watch.todo) { <p role="status"><ng-container *ngTemplateOutlet="watchState" /></p> }
         </section>
+        }
 
         <section class="about-card">
           <h3><app-icon name="search" [size]="18" /> {{ t('Search') }}</h3>
@@ -507,25 +521,27 @@
           @if (threshold() !== 0.4) { <button class="link small" (click)="threshold.set(0.4)">{{ t('Back to the normal setting') }}</button> }
         </section>
 
-        <ng-container *ngTemplateOutlet="updatesCard" />
+        <ng-container *ngTemplateOutlet="api.web ? desktopCard : updatesCard" />
 
         <section class="about-card">
           <h3><app-icon name="user" [size]="18" /> {{ t('Help and saved faces') }}</h3>
-          <button class="btn about-btn" (click)="welcome.set(1)"><app-icon name="sparkle" [size]="16" /> {{ t('Show the welcome screen') }}</button>
+          @if (!api.web) { <button class="btn about-btn" (click)="welcome.set(1)"><app-icon name="sparkle" [size]="16" /> {{ t('Show the welcome screen') }}</button> }
           <button class="btn about-btn" (click)="openRecent()"><app-icon name="clock" [size]="16" /> {{ t('See or clear recent faces') }}</button>
           <button class="btn about-btn" (click)="go('people')"><app-icon name="people" [size]="16" /> {{ t('Manage saved people') }}</button>
-          <button class="btn about-btn" (click)="reportOpen.set(true)"><app-icon name="alert" [size]="16" /> {{ t('Report a problem') }}</button>
+          @if (!api.web) { <button class="btn about-btn" (click)="reportOpen.set(true)"><app-icon name="alert" [size]="16" /> {{ t('Report a problem') }}</button> }
         </section>
 
+        @if (api.web) { <ng-container *ngTemplateOutlet="webPrivacy" /> } @else {
         <section class="about-card">
           <h3><app-icon name="shield" [size]="18" /> {{ t('Privacy') }}</h3>
           <p>{{ t('See what the app stores on this computer, and erase all face data.') }}</p>
           <button class="btn about-btn" (click)="go('privacy')"><app-icon name="shield" [size]="16" /> {{ t('Open the Privacy page') }}</button>
         </section>
+        }
       </div>
     </div>
   </main>
-  } @else if (page() === 'privacy') {
+  } @else if (page() === 'privacy' && !api.web) {
   <privacy-page [app]="self" />
   } @else {
   <!-- ============================================================ ABOUT -->
@@ -534,12 +550,12 @@
       <section class="about-hero">
         <img class="hero-logo" src="icon.svg" alt="" width="104" height="104" />
         <h2>Lqani</h2>
-        <p class="about-ver">{{ t('Version {v}', { v: appVersion() || '1.0.0' }) }}</p>
+        <p class="about-ver">{{ api.web ? t('Web version') : t('Version {v}', { v: appVersion() || '1.0.0' }) }}</p>
         <p class="about-dev">{{ t('Developed by') }} <strong>AT-ABDO</strong></p>
         <p class="about-tag">{{ t('Find every photo of someone in your folders, in seconds — without sending your photos to the internet.') }}</p>
         <div class="about-pills">
           <span><app-icon name="shield" [size]="14" /> {{ t('100% private') }}</span>
-          <span><app-icon name="globe" [size]="14" /> {{ t('Works offline') }}</span>
+          <span><app-icon name="globe" [size]="14" /> {{ api.web ? t('Runs in your browser') : t('Works offline') }}</span>
           <span><app-icon name="sparkle" [size]="14" /> {{ t('Free') }}</span>
         </div>
       </section>
@@ -551,10 +567,12 @@
             <li>{{ t('Add one or more clear photos of the face: from your computer, your camera, or your recent faces.') }}</li>
             <li>{{ t('Choose the folder with your photos (subfolders included).') }}</li>
             <li>{{ t('Lqani finds every face, compares it with yours, and shows the matching photos as it goes.') }}</li>
-            <li>{{ t('Keep the best ones in Favorites or Categories, copy them to a “matched” folder, or delete the ones you don’t want.') }}</li>
+            <li>{{ api.web ? t('Keep the best ones in Favorites or Categories, and download them.')
+                  : t('Keep the best ones in Favorites or Categories, copy them to a “matched” folder, or delete the ones you don’t want.') }}</li>
           </ol>
         </section>
 
+        @if (api.web) { <ng-container *ngTemplateOutlet="webPrivacy" /> } @else {
         <section class="about-card">
           <h3><app-icon name="shield" [size]="18" /> {{ t('Your privacy') }}</h3>
           <ul>
@@ -565,9 +583,11 @@
           </ul>
           <button class="btn about-btn" (click)="go('privacy')"><app-icon name="shield" [size]="16" /> {{ t('Open the Privacy page') }}</button>
         </section>
+        }
 
-        <ng-container *ngTemplateOutlet="updatesCard" />
+        <ng-container *ngTemplateOutlet="api.web ? desktopCard : updatesCard" />
 
+        @if (!api.web) {
         <section class="about-card">
           <h3><app-icon name="star" [size]="18" /> {{ t('Features') }}</h3>
           <ul class="ticks">
@@ -585,6 +605,7 @@
             <li>{{ t('Light and dark theme; English, French and Arabic') }}</li>
           </ul>
         </section>
+        }
 
         <section class="about-card">
           <h3><app-icon name="gridM" [size]="18" /> {{ t('Keyboard shortcuts') }}</h3>
@@ -592,22 +613,25 @@
             <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>{{ t('Previous / next photo') }}</dd>
             <dt><kbd>F</kbd></dt><dd>{{ t('Add to / remove from favorites') }}</dd>
             <dt><kbd>R</kbd></dt><dd>{{ t('Remove from results') }}</dd>
-            <dt><kbd>{{ mac() ? '⌫' : 'Del' }}</kbd></dt><dd>{{ t('Delete') }}</dd>
+            @if (!api.web) { <dt><kbd>{{ mac() ? '⌫' : 'Del' }}</kbd></dt><dd>{{ t('Delete') }}</dd> }
             <dt><kbd>{{ mac() ? '⌘' : 'Ctrl' }}</kbd> + <kbd>A</kbd></dt><dd>{{ t('Select all results') }}</dd>
             <dt><kbd>Shift</kbd> + {{ t('click') }}</dt><dd>{{ t('Select a range') }}</dd>
             <dt><kbd>Esc</kbd></dt><dd>{{ t('Close / clear selection') }}</dd>
           </dl>
         </section>
 
+        @if (!api.web) {
         <section class="about-card">
           <h3><app-icon name="alert" [size]="18" /> {{ t('Something doesn’t work?') }}</h3>
           <p>{{ t('Prepare a short report. You read it first, and you choose who gets it.') }}</p>
           <button class="btn about-btn" (click)="reportOpen.set(true)">{{ t('Report a problem') }}</button>
         </section>
+        }
 
         <section class="about-card wide">
           <h3><app-icon name="scan" [size]="18" /> {{ t('Technology') }}</h3>
-          <p>{{ t('Face detection: YuNet · Face recognition: SFace (OpenCV Zoo models, MIT and Apache 2.0 licences) · Engine: Python + OpenCV · Interface: Angular.') }}</p>
+          <p>{{ api.web ? t('Face detection: YuNet · Face recognition: SFace (OpenCV Zoo models, MIT and Apache 2.0 licences) · Engine: ONNX Runtime Web · Interface: Angular.')
+                : t('Face detection: YuNet · Face recognition: SFace (OpenCV Zoo models, MIT and Apache 2.0 licences) · Engine: Python + OpenCV · Interface: Angular.') }}</p>
           <p>{{ t('Lqani is open source, under the MIT licence.') }}
             <a class="link" href="https://github.com/at-abdo/Lqani" target="_blank" rel="noopener noreferrer">{{ t('See the code on GitHub') }}</a></p>
           <p class="about-small">{{ t('Tip: for best results, add 2–3 different, clear photos of the face (front view, good light).') }}</p>
@@ -641,7 +665,7 @@
       <span class="folder-ico"><app-icon name="folder" [size]="20" /></span>
       <span class="folder-txt">
         <strong>{{ baseName(f) }}</strong>
-        <small [title]="f"><bdi>{{ f }}</bdi></small>
+        <small [title]="f"><bdi>{{ api.web ? photosLabel(api.folderNote(f) ?? 0) : f }}</bdi></small>
       </span>
       <button class="icon-btn tiny" (click)="removeFolder(f)" [title]="t('Don’t search here')" [attr.aria-label]="t('Don’t search here')"><app-icon name="x" [size]="14" /></button>
     </div>
@@ -650,6 +674,10 @@
     <span class="folder-ico"><app-icon name="folderPlus" [size]="20" /></span>
     <span class="folder-txt"><strong>{{ folders().length ? t('Add another folder') : t('Choose a folder') }}</strong></span>
   </button>
+  @if (api.web) {
+    <button class="link small" (click)="pickPhotos()"><app-icon name="image" [size]="13" /> {{ t('Or choose photos one by one') }}</button>
+    <p class="hint">{{ t('Your browser may say “upload”. It only opens the photos for this page: nothing is sent.') }}</p>
+  } @else {
   @if (editingPath() || !dialogsOk()) {
     <input class="path-input" [value]="folderInput()" (input)="folderInput.set($any($event.target).value)"
            (keydown.enter)="applyFolder()" (blur)="applyFolder()" [placeholder]="t('Type or paste a folder path')" />
@@ -666,6 +694,27 @@
     <span class="track"><span class="knob"></span></span>
     {{ t('Search in videos too (slower)') }}
   </label>
+  }
+</ng-template>
+
+<!-- web version -->
+<ng-template #desktopCard>
+  <section class="about-card">
+    <h3><app-icon name="download" [size]="18" /> {{ t('App for your computer') }}</h3>
+    <p>{{ t('The app for Windows, Mac and Linux is free. It is faster, remembers people and favorites, works offline, and also searches in videos.') }}</p>
+    <a class="btn primary about-btn" href="https://github.com/at-abdo/Lqani/releases/latest" target="_blank" rel="noopener noreferrer"><app-icon name="download" [size]="16" /> {{ t('Get the app') }}</a>
+  </section>
+</ng-template>
+<ng-template #webPrivacy>
+  <section class="about-card">
+    <h3><app-icon name="shield" [size]="18" /> {{ t('Your privacy') }}</h3>
+    <ul>
+      <li>{{ t('Everything is done by your browser, on your device. No photo, face or name is ever uploaded.') }}</li>
+      <li>{{ t('Nothing is kept: close or reload this page, and the photos, faces, names and favorites are forgotten.') }}</li>
+      <li>{{ t('Only your language, theme and display choices stay in your browser.') }}</li>
+      <li>{{ t('GitHub hosts this page. Like any website, it sees your internet address.') }}</li>
+    </ul>
+  </section>
 </ng-template>
 
 <ng-template #updatesCard>
@@ -698,7 +747,7 @@
     @if (exportMenu()) {
       <div class="add-menu drop-menu" role="menu">
         <button role="menuitem" (click)="exportAlbum('zip')"><span class="mt"><b>ZIP</b><small>{{ t('Original photos and videos, to send') }}</small></span></button>
-        <button role="menuitem" (click)="exportAlbum('pdf')"><span class="mt"><b>PDF</b><small>{{ t('One photo per page, to read or print') }}</small></span></button>
+        @if (!api.web) { <button role="menuitem" (click)="exportAlbum('pdf')"><span class="mt"><b>PDF</b><small>{{ t('One photo per page, to read or print') }}</small></span></button> }
       </div>
     }
   </div>
@@ -726,7 +775,7 @@
             } @else if (p.exists) {
               <button (click)="cardAction($event, 'cat', p)" [title]="t('Add to a category')"><app-icon name="folderPlus" [size]="16" /></button>
             }
-            @if (p.exists) {
+            @if (p.exists && !api.web) {
               <button (click)="cardAction($event, 'reveal', p)" [title]="t('Show in folder')"><app-icon name="external" [size]="16" /></button>
               <button class="danger" (click)="cardAction($event, 'delete', p)" [title]="t('Delete')"><app-icon name="trash" [size]="16" /></button>
             }
@@ -765,8 +814,10 @@
       @if (page() === 'search') {
         <button class="btn ghost-light" (click)="remove([cur.id])"><app-icon name="minus" [size]="16" /> {{ t('Remove') }}</button>
       }
-      <button class="btn ghost-light" (click)="reveal(cur)"><app-icon name="external" [size]="16" /> {{ t('Show in folder') }}</button>
-      <button class="btn danger" (click)="askDelete([cur.id])"><app-icon name="trash" [size]="16" /> {{ t('Delete') }}</button>
+      @if (!api.web) {
+        <button class="btn ghost-light" (click)="reveal(cur)"><app-icon name="external" [size]="16" /> {{ t('Show in folder') }}</button>
+        <button class="btn danger" (click)="askDelete([cur.id])"><app-icon name="trash" [size]="16" /> {{ t('Delete') }}</button>
+      }
       <button class="icon-btn light" (click)="viewer.set(null)" [attr.aria-label]="t('Close')"><app-icon name="x" /></button>
     </div>
     <div class="viewer-stage" dir="ltr">
@@ -802,7 +853,7 @@
         }
       </div>
     }
-    <div class="viewer-hint">{{ page() === 'search' ? t('← → browse · F favorite · Del delete · R remove · Esc close') : t('← → browse · F favorite · Del delete · Esc close') }}</div>
+    <div class="viewer-hint">{{ api.web ? t('← → browse · F favorite · Esc close') : page() === 'search' ? t('← → browse · F favorite · Del delete · R remove · Esc close') : t('← → browse · F favorite · Del delete · Esc close') }}</div>
   </div>
 }
 
@@ -1137,6 +1188,13 @@
 }
 
 <div class="toasts" aria-live="polite">
+  @if (api.loading() !== null) {
+    <div class="toast notice" role="status">
+      <span class="spinner"></span>
+      <span class="toast-text"><b>{{ t('Getting the face search ready… {n}%', { n: api.loading()! }) }}</b>
+        <small>{{ t('Only the first time: your browser keeps it for next time.') }}</small></span>
+    </div>
+  }
   @if (updateCard(); as card) {
     <div class="toast notice">
       <app-icon name="sparkle" [size]="16" />

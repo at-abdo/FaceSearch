@@ -626,7 +626,8 @@ export class App implements OnInit, OnDestroy {
     this.exporting.set(true);
     try {
       const r = await this.api.exportAlbum(list.map((p) => p.key), format, cat?.name ?? this.t('Favorites'));
-      if (!r.cancelled && r.dest) {
+      if (this.api.web) this.toast('ok', this.t('{n} photos downloaded', { n: r.count ?? 0 }));
+      else if (!r.cancelled && r.dest) {
         const dir = r.dir!;
         this.toast('ok', `${this.t('Album saved ({n} photos)', { n: r.count ?? 0 })} → ${r.dest}`,
           { label: this.t('Open folder'), run: () => this.api.openDir(dir) }, 9000);
@@ -958,7 +959,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   async pickRefs() {
-    if (!this.dialogsOk()) return document.getElementById('ref-file')?.click();
+    if (!this.dialogsOk() || this.api.web) return document.getElementById('ref-file')?.click();
     this.addingRef.set(true);
     try {
       this.applyRefs(await this.api.pickRefs(this.target()));
@@ -1030,6 +1031,30 @@ export class App implements OnInit, OnDestroy {
       this.folders.set((await this.api.pickFolder()).folders);
     } catch (e) {
       this.fail(e);
+    }
+  }
+
+  /** web version */
+  async pickPhotos() {
+    try {
+      this.folders.set((await this.api.pickPhotos()).folders);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+  /** web version: search the sample paintings for Van Gogh */
+  async trySamples() {
+    if (this.addingRef() || this.status().busy) return;
+    this.addingRef.set(true);
+    try {
+      const r = await this.api.useSamples();
+      this.groups.set(r.groups);
+      this.folders.set(r.folders);
+      await this.search();
+    } catch (e) {
+      this.fail(e);
+    } finally {
+      this.addingRef.set(false);
     }
   }
 
@@ -1256,7 +1281,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   askDelete(ids: number[]) {
-    if (ids.length) this.confirm.set({ ids });
+    if (ids.length && !this.api.web) this.confirm.set({ ids });
   }
   deleteSelected() {
     this.askDelete(this.selectedIds());
@@ -1286,12 +1311,14 @@ export class App implements OnInit, OnDestroy {
   }
 
   async copy(target: 'matched' | 'pick') {
-    const ids = this.visible().map((it) => it.id);
+    const sel = this.api.web ? this.selectedIds() : [];
+    const ids = sel.length ? sel : this.visible().map((it) => it.id);
     if (!ids.length || this.copying()) return;
     this.copying.set(true);
     try {
       const r = await this.api.copy(ids, target);
-      if (!r.cancelled && r.dest) {
+      if (this.api.web) this.toast('ok', this.t('{n} photos downloaded', { n: r.count ?? 0 }));
+      else if (!r.cancelled && r.dest) {
         const dest = r.dest;
         this.toast('ok', `${this.t('Copied {n} photos', { n: r.count ?? 0 })} → ${dest}`, {
           label: this.t('Open folder'),

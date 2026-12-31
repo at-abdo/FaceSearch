@@ -73,6 +73,50 @@
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "web": {
+              "browser": "src/main.web.ts",
+              "index": {
+                "input": "src/index.web.html",
+                "output": "index.html"
+              },
+              "outputPath": {
+                "base": "dist/web",
+                "browser": ""
+              },
+              "baseHref": "./",
+              "assets": [
+                {
+                  "glob": "**/*",
+                  "input": "public"
+                },
+                {
+                  "glob": "*.jpg",
+                  "input": "samples",
+                  "output": "samples",
+                  "ignore": [
+                    "preview.jpg"
+                  ]
+                },
+                {
+                  "glob": "preview.jpg",
+                  "input": "samples"
+                },
+                {
+                  "glob": "ort-wasm-simd-threaded.{mjs,wasm}",
+                  "input": "node_modules/onnxruntime-web/dist",
+                  "output": "ort"
+                }
+              ],
+              "optimization": {
+                "scripts": true,
+                "styles": {
+                  "minify": true,
+                  "inlineCritical": false
+                },
+                "fonts": false
+              },
+              "outputHashing": "all"
             }
           },
           "defaultConfiguration": "production"

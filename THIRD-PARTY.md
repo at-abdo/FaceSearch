@@ -18,6 +18,7 @@ Their full licence texts are in the app folder, under `app\python` (on Mac: `Lqa
 | [x265](https://bitbucket.org/multicoreware/x265_git) (inside pillow-heif) | Comes with libheif | **GPL 2** |
 | [Angular](https://angular.dev) | Interface | MIT |
 | [RxJS](https://rxjs.dev) | Interface | Apache 2.0 |
+| [ONNX Runtime Web](https://onnxruntime.ai) (web version only) | Running the two face models | MIT |
 
 **If you redistribute the Windows or Mac downloads:** they contain x265, which is under the GPL.
 Its conditions apply to that library's files. Without `pillow-heif`, the app works and
@@ -27,4 +28,4 @@ The Linux package contains only this repository's files. The libraries are downl
 [PyPI](https://pypi.org) on first start.
 
 The test and screenshot pictures are public-domain paintings: see
-[tests/photos/SOURCES.md](tests/photos/SOURCES.md) and [docs/SOURCES.md](docs/SOURCES.md).
+[tests/photos/SOURCES.md](tests/photos/SOURCES.md), [frontend/samples/SOURCES.md](frontend/samples/SOURCES.md) and [docs/SOURCES.md](docs/SOURCES.md).

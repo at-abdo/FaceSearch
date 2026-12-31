@@ -1,0 +1,44 @@
+# Puts the web version online: https://at-abdo.github.io/Lqani/
+# Runs when main changes something the web version uses, or by hand.
+name: Web version
+
+on:
+  push:
+    branches: [main]
+    paths: ['frontend/**', 'models/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # copies of the repository don't have the page
+    if: github.repository == 'at-abdo/Lqani'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build:web
+        working-directory: frontend
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: frontend/dist/web
+      - id: deploy
+        uses: actions/deploy-pages@v5
