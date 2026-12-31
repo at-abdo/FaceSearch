@@ -33,6 +33,7 @@ import numpy as np
 
 import analysis as A
 import engine as E
+import events
 import report
 import updates
 import watch
@@ -585,6 +586,7 @@ class FaceSearchApp:
         self.recursive, self.videos, self.welcomed = d["recursive"], d["videos"], d["welcomed"]
         self.updates = updates.Updates(app_version(), d["updates"], self._save_settings)
         self.watch = watch.Watcher(self, d["watch"])
+        self.event = events.Event(self, os.path.join(app_data_dir(), "event.json"), WEB_DIR or "")
         self.index_lock = threading.Lock()        # one reader of the folders at a time (a job, or the watcher)
         self.items = {}                       # id -> result item (sent to UI)
         self.paths = {}                       # id -> absolute path
@@ -666,6 +668,23 @@ class FaceSearchApp:
             self.known_dirs.add(d)
             self._save_settings()
             self.watch.restart()
+
+    def start_event(self, b):
+        """Guests can see their own photos of this folder, until the event ends."""
+        folder = b.get("folder") or ""
+        if folder and os.path.isdir(folder):
+            folder = os.path.normpath(os.path.abspath(folder))
+            if E.in_photos_library(folder):
+                raise ApiError(400, "Lqani can't open the library of the Photos app. Export your photos to a folder first.")
+            with self.lock:
+                if folder not in self.read:            # "Erase all face data" must know it
+                    self.read.append(folder)
+                self.known_dirs.add(folder)
+                self._save_settings()
+        try:
+            self.event.start(b.get("name") or "", folder, b.get("hours"), bool(b.get("online")))
+        except ValueError as e:
+            raise ApiError(400, str(e))
 
     def remove_folder(self, d):
         with self.lock:
@@ -847,6 +866,7 @@ class FaceSearchApp:
     def erase_faces(self):
         """Delete all face data for good: recent faces, saved people, answers, and what was read in the photos.
         Photos, favorites, categories and settings stay. Returns the places where some may be left."""
+        self.event.stop()                              # and forgets the guests
         with self.lock:
             if self.busy:
                 raise ApiError(409, "Wait for the current search to finish, or stop it.")
@@ -1056,7 +1076,7 @@ class FaceSearchApp:
     def status(self):
         with self.lock:
             return {**self.jobs["search"], "busy": self.busy, "update": self.updates.public(),
-                    "watch": self.watch.public(),
+                    "watch": self.watch.public(), "event": self.event.on and self.event.online,
                     "people": dict(self.jobs["people"]), "dups": dict(self.jobs["dups"])}
 
     def results(self):
@@ -1656,6 +1676,21 @@ def make_handler(app, token, port):
             if route in (("POST", "ping"), ("POST", "bye")):
                 return self._json({"ok": True})
 
+            # --- event: photos for the guests
+            if parts[0] == "event":
+                if method == "POST":
+                    if parts[1:] == ["start"]:
+                        app.start_event(self._json_body())
+                    elif parts[1:] == ["stop"]:
+                        app.event.stop()
+                    elif parts[1:] == ["renew"]:
+                        app.event.renew()
+                    elif parts[1:] == ["folder"]:
+                        return self._json({"folder": app.ask_dialog("folder", title="folder")})
+                    else:
+                        raise ApiError(404, "Unknown request.")
+                return self._json(app.event.public())
+
             # --- reference faces
             if parts[0] == "refs":
                 if method == "GET" and len(parts) == 3 and parts[2] == "face":
@@ -2095,6 +2130,7 @@ def main():
     except KeyboardInterrupt:
         pass
     app.stop_flag.set()
+    app.event.stop()
     app.watch.close()
     server.shutdown()
     if E.IS_MAC and proc is not None and proc.poll() is None:      # our own copy of the browser, now without a window

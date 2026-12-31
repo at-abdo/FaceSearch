@@ -43,7 +43,7 @@ with tarfile.open(OUT, "w:gz") as tar:
     add_bytes(tar, "analysis.py", text(os.path.join(HERE, "analysis.py")))
     for name in ("LICENSE", "THIRD-PARTY.md"):
         add_bytes(tar, name, text(os.path.join(HERE, name)))
-    for name in ("report.py", "updates.py", "watch.py"):
+    for name in ("report.py", "updates.py", "watch.py", "events.py"):
         add_bytes(tar, name, text(os.path.join(HERE, name)))
     add_bytes(tar, "VERSION", text(os.path.join(HERE, "VERSION")))
     for root, _, files in os.walk(WEB):

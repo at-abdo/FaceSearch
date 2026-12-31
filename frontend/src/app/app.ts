@@ -4,6 +4,7 @@ import { Api, Category, Found, Group, Item, Library, Options, People, Person, Ph
 import { DupsPage } from './dups-page';
 import { PeoplePage } from './people-page';
 import { PrivacyPage } from './privacy-page';
+import { EventPage } from './event-page';
 import { ReportDialog } from './report-dialog';
 import { Slideshow } from './slideshow';
 import { Icon } from './icon';
@@ -11,8 +12,8 @@ import { Lang, locale, translate } from './i18n';
 
 type Density = 's' | 'm' | 'l';
 type Theme = 'auto' | 'light' | 'dark';
-export type Page = 'search' | 'people' | 'favorites' | 'categories' | 'duplicates' | 'settings' | 'privacy' | 'about';
-const PAGES: Page[] = ['search', 'people', 'favorites', 'categories', 'duplicates', 'settings', 'privacy', 'about'];
+export type Page = 'search' | 'people' | 'favorites' | 'categories' | 'duplicates' | 'event' | 'settings' | 'privacy' | 'about';
+const PAGES: Page[] = ['search', 'people', 'favorites', 'categories', 'duplicates', 'event', 'settings', 'privacy', 'about'];
 type Sort = 'score' | 'new' | 'old';
 
 /** The "type a name" dialog is shared by categories and people. */
@@ -59,7 +60,7 @@ function save(key: string, value: unknown) {
 
 @Component({
   selector: 'app-root',
-  imports: [Icon, NgTemplateOutlet, PeoplePage, DupsPage, PrivacyPage, ReportDialog, Slideshow],
+  imports: [Icon, NgTemplateOutlet, PeoplePage, DupsPage, EventPage, PrivacyPage, ReportDialog, Slideshow],
   templateUrl: './app.html',
   host: {
     '(window:keydown)': 'onKey($event)',

@@ -30,6 +30,7 @@ def used():
                 i += 1
             keys |= strings(src[m.end():i - 1])
     keys |= set(re.findall(r'ApiError\(\d+, "([^"]+)"', read(common.ROOT, "face_search.py")))
+    keys |= set(re.findall(r'ValueError\("([^"]+)"', read(common.ROOT, "events.py")))
     web = os.path.join(APP, "..", "web")                       # errors of the web version
     for name in os.listdir(web):
         keys |= set(re.findall(r"new Error\('([^']+)'", read(web, name)))

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Your photos</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="stylesheet" href="/guest.css">
+</head>
+<body>
+  <header>
+    <img src="/icon.svg" alt="" width="36" height="36">
+    <h1 id="name"></h1>
+    <div id="langs"><button lang="en">EN</button><button lang="fr">FR</button><button lang="ar">ع</button></div>
+  </header>
+  <main>
+    <section id="start" hidden>
+      <h2 data-t="title"></h2>
+      <p data-t="intro"></p>
+      <ul><li data-t="p1"></li><li data-t="p2"></li><li data-t="p3"></li></ul>
+      <button id="agree" class="main" data-t="agree"></button>
+      <input id="file" type="file" accept="image/*" capture="user" hidden>
+    </section>
+    <section id="camera" hidden>
+      <div class="stage"><video playsinline muted></video><i></i></div>
+      <p data-t="look"></p>
+      <button id="shoot" class="main" data-t="shoot"></button>
+      <button id="cancel" data-t="cancel"></button>
+    </section>
+    <section id="wait" hidden><b class="spinner"></b><p data-t="wait"></p></section>
+    <section id="photos" hidden>
+      <h2 id="count"></h2>
+      <p data-t="more"></p>
+      <div id="grid"></div>
+      <button id="again" data-t="again"></button>
+      <button id="leave" data-t="leave"></button>
+    </section>
+    <section id="message" hidden><h2 id="text"></h2><button id="retry" class="main" data-t="retry"></button></section>
+  </main>
+  <div id="viewer" hidden>
+    <button id="close" data-label="close">✕</button>
+    <img alt="">
+    <div><button id="prev" data-label="prev">‹</button><a id="save" class="main" download data-t="save"></a><button id="next" data-label="next">›</button></div>
+  </div>
+  <noscript>This page needs JavaScript.</noscript>
+  <script src="/guest.js"></script>
+</body>
+</html>

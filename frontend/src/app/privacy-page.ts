@@ -33,9 +33,11 @@ import { Icon } from './icon';
 
       <section class="about-card">
         <h3><app-icon name="globe" [size]="18" /> {{ a.t('What leaves this computer') }}</h3>
+        @if (a.status().event) { <p><b>{{ a.t('An event is open: each guest can receive the photos they are in.') }}</b></p> }
         <p><b>{{ a.t('No photo, no face and no name.') }}</b> {{ a.t('Everything is done on this computer, and there is no account.') }}</p>
         <ul>
           <li>{{ a.t('If you agree, the app asks GitHub for the latest version number. Like any website, GitHub sees your internet address.') }}</li>
+          <li>{{ a.t('Only if you open an event: guests receive the photos they are in, until you close it.') }}</li>
           <li>{{ a.t('A problem report is only text that you read first. Nothing is sent unless you send it yourself.') }}</li>
         </ul>
       </section>

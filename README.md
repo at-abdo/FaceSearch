@@ -26,6 +26,7 @@ Free · Works offline · English, Français, العربية
 - **Videos and iPhone photos:** see the moments when the person appears. `.heic` photos work too.
 - **Duplicates:** find identical photos and smaller copies, such as those from WhatsApp.
 - **Albums:** favorites, categories, slideshow, and export to ZIP or PDF.
+- **Events:** guests scan a QR code, take a selfie, and see only the photos they are in. The photos stay on the photographer's computer. See [how to use it](docs/EVENT-GUIDE.md) and [how guests are protected](docs/EVENT-SECURITY.md).
 - **Your data, your choice:** a Privacy page shows what is stored, with one button to erase all face data.
 - **Safe delete:** deleted photos go to the Recycle Bin or the Trash, so you can restore them.
 
@@ -91,7 +92,7 @@ It doesn't open the library of the Photos app: export your photos to a folder fi
 
 ## Privacy
 
-- Everything runs on your computer. There is no account, and no photo, face or name is uploaded.
+- Everything runs on your computer. There is no account, and no photo, face or name is uploaded. The one exception is an **event** that you open yourself: guests can then receive the photos they are in, until you close it. It needs a [Tailscale](https://tailscale.com) account.
 - The app can tell you when a new version is out. It asks you first, then checks GitHub for the version number once a day. Like any website, GitHub sees your internet address.
 - On Linux, the first start downloads the libraries the app needs.
 - Search data is kept in a small hidden file inside each folder you search (`.facesearch_cache.npz`). Saved people, your answers about faces, recent faces and favorites are in `%LOCALAPPDATA%\FaceSearch` on Windows, `~/Library/Application Support/FaceSearch` on Mac, and `~/.local/share/facesearch` on Linux.
