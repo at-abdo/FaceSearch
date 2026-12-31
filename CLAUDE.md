@@ -108,7 +108,7 @@ For anything newer, see the [releases](https://github.com/at-abdo/Lqani/releases
 
 ## Not done yet
 
-- Event photos: try with real phones (iPhone and Android) and at a real event, and measure the error rate at 0.50.
+- Event photos: try with real phones (iPhone and Android) and at a real event, and measure the error rate with real selfies.
 - Try the Windows installer's update from Face Search 1.6.0 on a real PC.
 - The Windows files are not signed and the Mac app is not notarized: both cost money, so users see a warning the first time.
 - Check the name "Lqani" with the trademark offices (OMPIC, WIPO).

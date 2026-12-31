@@ -185,10 +185,21 @@ export interface EventInfo {
   tailscale: boolean;
   photos: number;
   todo: number;
+  videos: number;
+  videosTodo: number;
   now: number;
   guests: number;
   selfies: number;
   downloads: number;
+}
+
+/** What the photographer sees of an open event. There is no selfie: it is never kept. */
+export interface EventResults {
+  photos: { id: number; name: string; faces: number; guests: number; video: boolean }[];
+  names: Record<number, string>;
+  /** face: null if they are in no photo */
+  guests: { n: number; came: number; face: number | null; photos: number[] }[];
+  refused: Partial<Record<'noface' | 'many' | 'small' | 'picture', number>>;
 }
 
 export interface AppState extends Status {
@@ -272,6 +283,10 @@ export class Api {
   pickEventFolder() { return this.req<{ folder: string | null }>('POST', 'event/folder'); }
   startEvent(e: { name: string; folder: string; hours: number; online: boolean }) { return this.req<EventInfo>('POST', 'event/start', e); }
   stopEvent() { return this.req<EventInfo>('POST', 'event/stop'); }
+  eventResults() { return this.req<EventResults>('GET', 'event/results'); }
+  eventPhotoUrl(id: number, size: 'thumb' | 'full' = 'thumb') { return `/api/event/photo/${id}?size=${size}&t=${this.token}`; }
+  /** face: number of the photo it is cut from */
+  eventFaceUrl(n: number, face: number) { return `/api/event/face/${n}?from=${face}&t=${this.token}`; }
   renewEvent() { return this.req<EventInfo>('POST', 'event/renew'); }
   privacy() { return this.req<Privacy>('GET', 'privacy'); }
   /** left: folders where some face data may remain */

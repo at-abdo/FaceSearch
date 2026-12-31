@@ -1,14 +1,14 @@
 import { Component, computed, effect, input, OnDestroy, signal, untracked } from '@angular/core';
 import qrcode from 'qrcode-generator';
 import type { App } from './app';
-import type { EventInfo } from './api';
+import type { EventInfo, EventResults } from './api';
 import { Icon } from './icon';
 
 /** Event photos: guests scan a QR code, take a selfie, and see only their photos (see events.py). */
 @Component({
   selector: 'event-page',
   imports: [Icon],
-  host: { class: 'main' },
+  host: { class: 'main', '(document:keydown.escape)': 'big.set(null)', '(document:keydown.arrowLeft)': 'move(-1)', '(document:keydown.arrowRight)': 'move(1)' },
   template: `
   @let a = app();
   <header class="toolbar">
@@ -84,6 +84,7 @@ import { Icon } from './icon';
             <div><dt>{{ a.t('Photos saved by guests') }}</dt><dd>{{ a.num(e.downloads) }}</dd></div>
             <div><dt>{{ a.t('Photos ready') }}</dt><dd>{{ a.num(e.photos) }}</dd></div>
           </dl>
+          @if (e.videosTodo) { <p role="status">{{ a.t('Videos still to read: {n}. It can take several minutes.', { n: e.videosTodo }) }}</p> }
           @if (e.todo) { <p role="status">{{ a.t('{n} photos still to read', { n: e.todo }) }}</p> }
           <p>{{ a.t('Add photos to the folder at any time: guests see theirs after a moment.') }}</p>
           <p class="ev-folder"><bdi>{{ e.folder }}</bdi></p>
@@ -106,12 +107,64 @@ import { Icon } from './icon';
           <p class="about-small">{{ a.t('The old code stops working at once, and guests must scan the new one.') }}</p> }
       </section>
     </div>
+    @if (e.on && results(); as r) {
+      <section class="about-card ev-wide">
+        <h3><app-icon name="people" [size]="18" /> {{ a.t('What each guest received') }}</h3>
+        <p class="about-small">{{ a.t('Selfies are never kept. The face you see here is cut out of your own photo that looks the most like the guest. A guest who finishes, or does nothing for 45 minutes, leaves this list.') }}</p>
+        @for (g of r.guests; track g.n) {
+          <div class="ev-guest">
+            @if (g.face !== null) { <img class="ev-face" [src]="a.api.eventFaceUrl(g.n, g.face)" alt="" /> }
+            @else { <span class="ev-face"><app-icon name="user" [size]="24" /></span> }
+            <div class="ev-who"><b>{{ a.t('Guest {n}', { n: g.n }) }}</b> <small>{{ time(g.came) }}</small>
+              <span>{{ g.photos.length ? a.t('Photos found: {n}', { n: g.photos.length }) : a.t('No photo found') }}</span></div>
+            <div class="ev-strip">
+              @for (id of g.photos; track id) { <button (click)="show(g.photos, id)" [attr.aria-label]="nameOf(id)"><img [src]="a.api.eventPhotoUrl(id)" alt="" loading="lazy" /></button> }
+            </div>
+          </div>
+        } @empty { <p>{{ a.t('No guest at the moment.') }}</p> }
+        @if (failed().length) {
+          <p class="ev-failed"><b>{{ a.t('Selfies without a result:') }}</b>
+            @for (f of failed(); track f.text) { <span>{{ a.t(f.text) }}: {{ a.num(f.n) }}</span> }</p>
+        }
+      </section>
+      <section class="about-card ev-wide">
+        <h3><app-icon name="image" [size]="18" /> {{ a.t('Photos ready') }} ({{ a.num(e.photos) }}) @if (e.videos) { · {{ a.t('Videos') }} ({{ a.num(e.videos) }}) }</h3>
+        <p class="about-small">{{ a.t('The number on a photo says how many of the guests above received it. A photo without a face can’t be found by anyone.') }}</p>
+        @if (e.videos || e.videosTodo) { <p class="about-small">{{ a.t('Guests don’t receive whole videos: they receive pictures from them, at the moments when they appear.') }}</p> }
+        <div class="ev-grid">
+          @for (p of r.photos; track p.id) {
+            <button (click)="show(all(), p.id)" [title]="p.name">
+              <img [src]="a.api.eventPhotoUrl(p.id)" [alt]="p.name" loading="lazy" />
+              @if (p.video) { <i><app-icon name="play" [size]="14" /></i> }
+              @if (p.guests) { <em><app-icon name="user" [size]="12" /> {{ a.num(p.guests) }}</em> }
+              @else if (!p.faces) { <em class="none">{{ a.t('No face') }}</em> }
+            </button>
+          }
+        </div>
+      </section>
+    }
     } @else { <span class="spinner"></span> }
-  </div>`,
+  </div>
+  @if (big(); as b) {
+    <div class="viewer" role="dialog" aria-modal="true" [attr.aria-label]="nameOf(b.ids[b.at])" (click)="big.set(null)">
+      <div class="viewer-top" (click)="$event.stopPropagation()"><div class="viewer-title"><strong>{{ nameOf(b.ids[b.at]) }}</strong></div><span class="spacer"></span>
+        <button class="btn" (click)="big.set(null)"><app-icon name="x" [size]="16" /> {{ a.t('Close') }}</button></div>
+      <div class="viewer-stage" dir="ltr">
+        <button class="btn" (click)="$event.stopPropagation(); move(-1)" [attr.aria-label]="a.t('Previous')"><app-icon name="left" /></button>
+        <div class="viewer-img" (click)="$event.stopPropagation()"><img [src]="a.api.eventPhotoUrl(b.ids[b.at], 'full')" [alt]="nameOf(b.ids[b.at])" /></div>
+        <button class="btn" (click)="$event.stopPropagation(); move(1)" [attr.aria-label]="a.t('Next')"><app-icon name="right" /></button>
+      </div>
+    </div>
+  }`,
 })
 export class EventPage implements OnDestroy {
   readonly app = input.required<App>();
   protected readonly info = signal<EventInfo | null>(null);
+  protected readonly results = signal<EventResults | null>(null);
+  protected readonly big = signal<{ ids: number[]; at: number } | null>(null);
+  protected readonly all = computed(() => this.results()?.photos.map((p) => p.id) ?? []);
+  protected readonly failed = computed(() => ([['noface', 'no face found'], ['small', 'face too small'], ['many', 'several people'], ['picture', 'unreadable picture']] as const)
+    .map(([k, text]) => ({ text, n: this.results()?.refused[k] ?? 0 })).filter((f) => f.n));
   protected readonly busy = signal(false);
   protected readonly name = signal('');
   protected readonly folder = signal('');
@@ -144,6 +197,11 @@ export class EventPage implements OnDestroy {
       const e = await this.app().api.event();
       if (this.busy()) return;
       this.info.set(e);
+      if (!e.on) this.results.set(null);
+      else {
+        const r = await this.app().api.eventResults();
+        if (JSON.stringify(r) !== JSON.stringify(this.results())) this.results.set(r);
+      }
       if (first) {
         this.name.set(e.name);
         this.folder.set(e.folder || this.app().folders()[0] || '');
@@ -152,6 +210,13 @@ export class EventPage implements OnDestroy {
     } catch (e) {
       if (first) this.app().fail(e);
     }
+  }
+  protected nameOf(id: number) { return this.results()?.names[id] ?? ''; }
+  protected time(s: number) { return new Date(s * 1000).toLocaleTimeString(this.app().api.lang, { timeStyle: 'short' }); }
+  protected show(ids: number[], id: number) { this.big.set({ ids, at: ids.indexOf(id) }); }
+  protected move(by: number) {
+    const b = this.big();
+    if (b) this.big.set({ ids: b.ids, at: (b.at + by + b.ids.length) % b.ids.length });
   }
   private async run(work: () => Promise<EventInfo>) {
     this.busy.set(true);

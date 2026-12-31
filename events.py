@@ -30,7 +30,13 @@ from PIL import Image
 import engine as E
 
 PORT = 47831
-MATCH = 0.50                    # stricter than a normal search (0.40): here a mistake shows someone else's photo
+# How alike a face and the selfie must be. Small faces, and faces of videos, are easier to confuse: ask for more.
+MATCH, MATCH_SMALL = 0.45, 0.52
+SMALL = 0.04                    # of the width of the photo
+SURE = 0.50                     # such a big face is the guest. Faces that look like it are the guest too:
+NEAR, NEAR_SMALL = 0.52, 0.58   # two photos of a party are more alike than a photo and a selfie...
+NEAR_SELFIE = 0.25              # ...but the selfie must not disagree
+MOMENTS, APART = 3, 5           # pictures taken from one video for a guest, and seconds between them
 MIN_SELFIE_FACE = 0.15          # the face must fill this part of the selfie's width
 OTHER_FACE = 0.35               # a second face this big (compared with the first) -> "one person only"
 MAX_SELFIE = 1_500_000          # bytes. The page sends about 100 KB
@@ -38,6 +44,7 @@ MAX_PIXELS = 3_000_000          # the page sends 800 pixels at most
 MAX_SCANS = 20                  # a JPEG made of thousands of layers would keep the computer busy for minutes
 SELFIES_A_MINUTE = 600          # everyone together: at a party, all the phones may share one address
 MAX_GUESTS = 5000               # sessions kept in memory
+MAX_ROWS = 200                  # guests listed on the photographer's page, the last ones first
 READ_SECS = 20                  # to receive a whole request, however slowly it comes
 SEND_SECS = 180                 # then to compare the selfie or send the photo
 IDLE = 45 * 60                  # a guest who stops looking is forgotten after this
@@ -68,10 +75,13 @@ class Refused(Exception):
 
 
 class Guest:
-    __slots__ = ("feat", "photos", "ids", "seen")
+    __slots__ = ("feat", "photos", "ids", "seen", "n", "came", "face", "table", "result")
 
-    def __init__(self, feat):
+    def __init__(self, feat, n):
         self.feat, self.seen = feat, time.time()
+        self.n, self.came = n, self.seen    # "Guest 3", for the photographer
+        self.face = None                    # (path, box) of the photo that looks the most like them
+        self.table = self.result = None     # the last comparison, still right if no photo changed
         self.photos = {}                    # random id -> path. Only these can be opened
         self.ids = {}                       # path -> random id
 
@@ -179,10 +189,14 @@ class Event:
 
     def _forget(self):
         self.guests = {}
-        self.photos = {}                    # path -> Entry
+        self.photos = {}                    # path -> Entry. Videos too
+        self.films = {}                     # the videos already read, path -> Entry
+        self.films_todo = 0
         self.table = None                   # (all the faces, the photo of each face)
         self.tries = deque()
         self.count = {"guests": 0, "selfies": 0, "downloads": 0}
+        self.refused = {}                   # why selfies gave nothing: {"noface": 2}
+        self.numbers = {}                   # path -> its number on the photographer's page
         self.job = {}
         self.thumbs.clear()
 
@@ -208,7 +222,8 @@ class Event:
             return {"on": self.on, "online": self.online, "name": self.name, "folder": self.folder, "hours": self.hours,
                     "ends": self.ends, "link": f"{base}/#{self.key}" if base else None,
                     "approve": t.approve if t else None, "error": t.error if t else None,
-                    "tailscale": bool(find_tailscale()), "photos": len(self.photos),
+                    "tailscale": bool(find_tailscale()), "photos": len(self.photos) - len(self.films),
+                    "videos": len(self.films), "videosTodo": self.films_todo,
                     "todo": max(0, job.get("todo", 0) - job.get("processed", 0)), "now": len(self.guests), **self.count}
 
     def start(self, name, folder, hours, online):
@@ -242,6 +257,7 @@ class Event:
             threading.Thread(target=self.server.serve_forever, args=(0.1,), daemon=True).start()
             self.stop_flag = threading.Event()
             threading.Thread(target=self._watch, args=(self.stop_flag,), daemon=True).start()
+            threading.Thread(target=self._read_videos, args=(self.stop_flag,), daemon=True).start()
             threading.Thread(target=self._clock, args=(self.stop_flag, self.server), daemon=True).start()
             if online:
                 try:
@@ -315,21 +331,162 @@ class Event:
                     self.table = None
         self.app._index(job, [self.folder], False, found, stop=stop)
         with self.lock:
+            self.films = {p: e for p, e in self.films.items() if os.path.exists(p)}
+            seen.update(self.films)
             if not stop.is_set() and self.photos.keys() != seen.keys():
                 self.photos, self.table = seen, None
 
+    def _read_videos(self, stop):
+        """Videos take minutes: one at a time, and new photos never wait for them."""
+        E.low_priority()
+        while not stop.is_set():
+            try:
+                self._look_videos(stop)
+            except Exception as e:
+                self.app.problems.add("event", e)
+            stop.wait(LOOK_EVERY)
+
+    def _look_videos(self, stop):
+        folder = self.folder
+        todo = [(p, sig) for p in E.list_images(folder, self.app.recursive, True)
+                if E.is_video(p) and (sig := file_sig(p)) and (p not in self.films or tuple(self.films[p].sig) != sig)]
+        if not todo:
+            return
+        cache = E.load_cache(folder)
+        old = {p: cache.get(os.path.relpath(p, folder)) for p, _ in todo}
+        todo.sort(key=lambda x: old[x[0]] is None)          # known ones first
+        for n, (p, sig) in enumerate(todo):
+            with self.lock:
+                if stop.is_set():
+                    return
+                self.films_todo = len(todo) - n
+            e = old[p]
+            if e is None or tuple(e.sig) != sig:
+                e = E.analyze(p, None, stop)
+                if e is None or file_sig(p) != sig:         # closed, or still being copied: later
+                    continue
+                e.sig = sig
+                with self.app.index_lock:
+                    if stop.is_set():
+                        return
+                    if e.w:
+                        cache = E.load_cache(folder)
+                        cache[os.path.relpath(p, folder)] = e
+                        E.save_cache(folder, cache)
+            with self.lock:
+                if stop.is_set():
+                    return
+                self.films[p] = self.photos[p] = e
+                self.table = None
+        with self.lock:
+            if not stop.is_set():
+                self.films_todo = 0
+
+    def _faces(self):
+        """Every face of the event: (numbers, (photo, place in the photo) of each, is it hard to recognize?)"""
+        if self.table is None:
+            some = [(p, e) for p, e in self.photos.items() if len(e.embs)]
+            self.table = (np.concatenate([e.embs for _, e in some]) if some else E.EMPTY_EMB,
+                          [(p, i) for p, e in some for i in range(len(e.embs))],
+                          np.concatenate([(e.boxes[:, 2] < SMALL) | bool(len(e.times)) for _, e in some]) if some else np.zeros(0, bool))
+        return self.table
+
     def _match(self, guest):
         """The photos of this guest, and nothing else. Called with the lock held."""
-        if self.table is None:
-            some = [(p, e.embs) for p, e in self.photos.items() if len(e.embs)]
-            self.table = (np.concatenate([e for _, e in some]) if some else E.EMPTY_EMB,
-                          [p for p, e in some for _ in range(len(e))])
-        embs, owner = self.table
-        mine = {owner[i] for i in np.nonzero(embs @ guest.feat >= MATCH)[0]}
-        guest.ids = {p: guest.ids.get(p) or secrets.token_urlsafe(16) for p in mine}
-        guest.photos = {i: p for p, i in guest.ids.items()}
-        order = sorted(mine, key=lambda p: (self.photos[p].taken or 0, p))
-        return [{"id": guest.ids[p], "w": self.photos[p].w, "h": self.photos[p].h} for p in order]
+        table = self._faces()
+        if guest.table is table:
+            return guest.result
+        embs, owner, small = table
+        score = embs @ guest.feat
+        good = score >= np.where(small, MATCH_SMALL, MATCH)
+        sure = {}                                           # photo -> its face that looks the most like the guest
+        for i in np.nonzero((score >= SURE) & ~small)[0]:
+            if owner[i][0] not in sure or score[i] > score[sure[owner[i][0]]]:
+                sure[owner[i][0]] = i
+        if sure:
+            best = sorted(sure.values(), key=lambda i: -score[i])[:50]
+            near = (embs @ embs[best].T).max(axis=1)
+            good |= (near >= np.where(small, NEAR_SMALL, NEAR)) & (score >= NEAR_SELFIE)
+        faces = {}                                          # photo -> [(score, place in the photo)], the best first
+        for i in np.nonzero(good)[0]:
+            faces.setdefault(owner[i][0], []).append((float(score[i]), owner[i][1]))
+        mine, top, guest.face = [], 0, None                 # what the guest gets: a photo, or (video, second)
+        for p, found in faces.items():
+            found.sort(reverse=True)
+            times = self.photos[p].times
+            if not len(times):
+                items = [(p, found[0])]
+            else:
+                if len({float(times[i]) for _, i in found}) < 2:      # one frame alone may be a mistake
+                    continue
+                items = []
+                for f in found:
+                    t = float(times[f[1]])
+                    if len(items) < MOMENTS and all(abs(t - x[1]) >= APART for x, _ in items):
+                        items.append(((p, t), f))
+            for item, (sc, i) in items:
+                mine.append(item)
+                if sc > top:
+                    top, guest.face = sc, (item, self.photos[p].boxes[i])
+        guest.ids = {x: guest.ids.get(x) or secrets.token_urlsafe(16) for x in mine}
+        guest.photos = {i: x for x, i in guest.ids.items()}
+        mine.sort(key=self._order)
+        guest.table, guest.result = table, [{"id": guest.ids[x], "w": self.photos[place(x)[0]].w, "h": self.photos[place(x)[0]].h} for x in mine]
+        return guest.result
+
+    def _order(self, item):
+        path, t = place(item)
+        return self.photos[path].taken or 0, path, t
+
+    # ---------------------------------------------------------- what the photographer can see
+    # Only through the app's own server (face_search.py), which nobody else can reach. Never through make_guest_handler.
+    def results(self):
+        """The photos of the event, and what each guest received. There is no selfie here: it no longer exists."""
+        with self.lock:
+            got, guests, names = {}, [], {}               # got: photo -> number of guests
+            for g in sorted(self.guests.values(), key=lambda g: -g.n):
+                self._match(g)
+                items = [g.photos[r["id"]] for r in g.result]
+                mine = [self._number(x) for x in items]
+                for p in {place(x)[0] for x in items}:
+                    got[p] = got.get(p, 0) + 1
+                names.update({i: os.path.basename(place(x)[0]) for i, x in zip(mine, items)})
+                if len(guests) < MAX_ROWS:
+                    guests.append({"n": g.n, "came": g.came, "face": self._number(g.face[0]) if g.face else None, "photos": mine})
+            photos = [{"id": self._number((p, float(e.times[0]) if len(e.times) else 1.0) if E.is_video(p) else p),
+                       "name": os.path.basename(p), "faces": len(e.embs), "guests": got.get(p, 0), "video": E.is_video(p)}
+                      for p, e in sorted(self.photos.items(), key=lambda x: (x[1].taken or 0, x[0]))]
+            names.update({p["id"]: p["name"] for p in photos})
+            return {"photos": photos, "guests": guests, "names": names, "refused": dict(self.refused)}
+
+    def _number(self, item):
+        return self.numbers.setdefault(item, len(self.numbers))
+
+    def own_picture(self, number, size):
+        with self.lock:
+            path, t = place(next((x for x, i in self.numbers.items() if i == number), ""))
+            if path not in self.photos:
+                raise Refused(404, "photo")
+            sig = tuple(self.photos[path].sig)
+        return self._jpeg(path, sig, size, t)
+
+    def face_of(self, n):
+        """The face of a guest, cut out of the photographer's own photo."""
+        with self.lock:
+            g = next((g for g in self.guests.values() if g.n == n), None)
+            (path, t), box = (place(g.face[0]), g.face[1]) if g and g.face else (("", 0), None)
+            if path not in self.photos:
+                raise Refused(404, "photo")
+            sig = tuple(self.photos[path].sig)
+        if file_sig(path) != sig:
+            raise Refused(404, "photo")
+        with self.image_slots:
+            try:
+                out = io.BytesIO()
+                E.face_crop(E.open_any(path, 1600, t), box, 160).save(out, "JPEG", quality=85)
+            except Exception:
+                raise Refused(404, "photo")
+        return out.getvalue()
 
     # ---------------------------------------------------------- what a guest can ask
     def check_key(self, key):
@@ -350,6 +507,15 @@ class Event:
             return g
 
     def selfie(self, data, turn):
+        try:
+            return self._selfie(data, turn)
+        except Refused as e:
+            if e.status in (400, 422):
+                with self.lock:
+                    self.refused[str(e)] = self.refused.get(str(e), 0) + 1
+            raise
+
+    def _selfie(self, data, turn):
         """Compare a selfie. The picture is never saved: only 128 numbers stay in memory, until the guest leaves."""
         with self.lock:
             now = time.time()
@@ -383,8 +549,8 @@ class Event:
             if len(self.guests) >= MAX_GUESTS:              # the one who has been idle the longest leaves
                 del self.guests[min(self.guests, key=lambda k: self.guests[k].seen)]
             sid = secrets.token_urlsafe(32)
-            g = self.guests[sid] = Guest(feat)
             self.count["guests"] += 1
+            g = self.guests[sid] = Guest(feat, self.count["guests"])
             return sid, self._match(g)
 
     def photos_of(self, sid):
@@ -400,13 +566,16 @@ class Event:
         """A new JPEG made from the photo: the place, the camera and the other hidden details are not in it."""
         g = self.guest(sid)
         with self.lock:
-            path = g.photos.get(pid)
+            path, t = place(g.photos.get(pid))
             if path not in self.photos:
                 raise Refused(404, "photo")
             sig = tuple(self.photos[path].sig)              # the file in which this guest was recognized
+        return self._jpeg(path, sig, size, t)
+
+    def _jpeg(self, path, sig, size, t):
         if file_sig(path) != sig:
             raise Refused(404, "photo")
-        key = (path, sig, size)
+        key = (path, sig, size, t)
         with self.lock:
             if key in self.thumbs:
                 self.thumbs.move_to_end(key)
@@ -417,7 +586,7 @@ class Event:
         side, q = (480, 78) if size == "thumb" else (2560, 90)
         with self.image_slots:
             try:
-                im = E.open_image(path, side)
+                im = E.open_any(path, side, t)
             except Exception:
                 raise Refused(404, "photo")
             out = io.BytesIO()
@@ -434,6 +603,11 @@ class Event:
                     while len(self.thumbs) > 1500:
                         self.thumbs.popitem(last=False)
         return data
+
+
+def place(item):
+    """A photo, or a moment of a video -> (file, second)"""
+    return item if isinstance(item, tuple) else (item, 0.0)
 
 
 def file_sig(path):

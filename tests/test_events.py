@@ -8,10 +8,12 @@ import re
 import shutil
 import socket
 import sys
+import threading
 import time
 import unittest
 from unittest import mock
 
+import cv2
 import numpy as np
 from PIL import Image
 
@@ -45,8 +47,15 @@ class Events(unittest.TestCase):
             entry.sig = (st.st_size, int(st.st_mtime))
             entries[n] = entry
         E.save_cache(cls.ready, entries)
-        engine = E.FaceEngine()
+        engine, reader, lock = E.FaceEngine(), E.FaceEngine(), threading.Lock()     # one for the selfies, one for the photos
+        faces = reader.faces
+
+        def one_at_a_time(img):
+            with lock:
+                return faces(img)
+        reader.faces = one_at_a_time
         cls.enterClassContext(mock.patch.object(E, "FaceEngine", lambda: engine))
+        cls.enterClassContext(mock.patch.object(E, "thread_engine", lambda: reader))
         cls.enterClassContext(mock.patch.object(E, "WORKERS", 1))
 
     def setUp(self):
@@ -353,6 +362,99 @@ class Events(unittest.TestCase):
                     self.assertNotIn(selfie[2000:2100], blob, n)
                     self.assertNotIn(feat.tobytes()[:32], blob, n)
         self.assertEqual(self.app.recent.list(), [])
+
+    def test_photographer_sees_the_results_but_no_selfie(self):
+        selfie = data_of(common.photo("rembrandt_1"))              # not one of the event's photos
+        self.open()
+        sid, _ = self.scan("rembrandt_1")
+        lisa, _ = self.scan("mona_lisa")
+        b = io.BytesIO()
+        Image.new("RGB", (300, 300)).save(b, "JPEG")
+        self.assertEqual(self.ask("POST", "/api/selfie", b.getvalue()).status, 422)
+        r = self.ev.results()
+        names = {p["id"]: p["name"] for p in r["photos"]}
+        self.assertEqual([(g["n"], {names[i] for i in g["photos"]}) for g in r["guests"]],
+                         [(2, {"mona_lisa.jpg"}), (1, self.names(sid))])
+        self.assertIn(names[r["guests"][1]["face"]], self.names(sid))
+        self.assertEqual(r["refused"], {"noface": 1})
+        self.assertEqual({p["name"]: p["guests"] for p in r["photos"]}["pearl_earring.jpg"], 0)
+        for data in (self.ev.face_of(1), self.ev.own_picture(r["photos"][0]["id"], "thumb")):
+            self.assertEqual(data[:2], b"\xff\xd8")
+            self.assertNotIn(selfie[2000:2100], data)
+        self.assertNotIn(self.album, json.dumps(r))
+        self.assertNotIn("feat", json.dumps(r))
+        # a new photo changes the result, even if the guest does nothing
+        shutil.copy(common.photo("mona_lisa"), os.path.join(self.album, "again.jpg"))
+        self.until(lambda: len(self.ev.results()["guests"][0]["photos"]) == 2)
+        self.ask("POST", "/api/leave", b"", sid=lisa)
+        self.assertEqual([g["n"] for g in self.ev.results()["guests"]], [1])
+        with self.assertRaises(events.Refused):
+            self.ev.face_of(2)
+        self.ev.stop()
+        self.assertEqual(self.ev.results(), {"photos": [], "guests": [], "names": {}, "refused": {}})
+
+    def test_how_alike_a_face_must_be(self):
+        def face(selfie, first=0.0):                                # how alike it is to the selfie, and to the first photo
+            a = (first - selfie * 0.6) / 0.8 if first else 0.0      # the first photo: 0.6 like the selfie
+            v = np.zeros(128, np.float32)
+            v[0], v[1] = selfie, a
+            v[2] = max(0.0, 1 - selfie ** 2 - a ** 2) ** 0.5
+            return v
+        me = np.eye(1, 128, dtype=np.float32)[0]
+        first = np.zeros(128, np.float32)
+        first[:2] = 0.6, 0.8
+        self.open()
+        for name, v, width, expected in (("clear", face(0.47), 0.1, True), ("stranger", face(0.43), 0.1, False),
+                                         ("small", face(0.47), 0.02, False), ("small but sure", face(0.54), 0.02, True),
+                                         ("like the first photo", face(0.33, 0.55), 0.1, True),
+                                         ("small, a bit like the first photo", face(0.33, 0.55), 0.02, False),
+                                         ("like the first photo, not like the selfie", face(0.1, 0.55), 0.1, False)):
+            def entry(e, w):
+                return E.Entry((1, 1), e[None], np.array([[0.1, 0.1, w, w]], np.float32), w=100, h=100)
+            with self.ev.lock:
+                self.ev.photos, self.ev.table = {"first": entry(first, 0.1), "other": entry(v, width)}, None
+                g = events.Guest(me, 1)
+                self.ev._match(g)
+            self.assertEqual("other" in g.ids, expected, name)
+            self.assertEqual(g.face[0], "first")
+
+    def test_videos_give_pictures_of_the_right_person_only(self):
+        p = os.path.join(self.album, "clip.mp4")
+        lisa, man = (cv2.resize(cv2.imread(common.photo(n)), (360, 420)) for n in ("mona_lisa", "rembrandt_2"))
+        w = cv2.VideoWriter(p, cv2.VideoWriter_fourcc(*"mp4v"), 5, (360, 420))
+        for i in range(100):                                        # the man, then Lisa from second 10 to 20
+            w.write(lisa if i >= 50 else man)
+        w.release()
+        self.open()
+        self.until(lambda: self.ev.films)
+        sid, ids = self.scan("mona_lisa")
+        moments = {i: x for i, x in self.ev.guests[sid].photos.items() if isinstance(x, tuple)}
+        self.assertTrue(1 <= len(moments) <= events.MOMENTS)
+        for i, (path, t) in moments.items():
+            self.assertEqual(path, p)
+            self.assertGreaterEqual(t, 9)
+            r = self.ask("GET", f"/photo/{i}/full", sid=sid)
+            self.assertEqual((r.status, r.getheader("Content-Type"), r.data[:2]), (200, "image/jpeg", b"\xff\xd8"))
+            self.assertLess(np.abs(np.asarray(Image.open(io.BytesIO(r.data)).convert("RGB"), int) - lisa[:, :, ::-1]).mean(), 20)
+        other, _ = self.scan("pearl_earring")
+        self.assertEqual(self.ask("GET", f"/photo/{next(iter(moments))}/full", sid=other).status, 404)
+        info, r = self.ev.public(), self.ev.results()
+        self.assertEqual((info["photos"], info["videos"], info["videosTodo"]), (4, 1, 0))
+        self.assertEqual([(x["name"], x["guests"]) for x in r["photos"] if x["video"]], [("clip.mp4", 1)])
+        self.ev.stop()                                              # it is not read again the next time
+        with mock.patch.object(E, "analyze", side_effect=AssertionError):
+            self.app.start_event({"name": "x", "folder": self.album, "hours": 4, "online": False})
+            self.until(lambda: self.ev.films and len(self.ev.photos) == 5)
+        time.sleep(0.5)
+        self.assertIn(p, self.ev.photos)
+        self.ev.stop()
+
+    def test_guests_cant_see_the_results(self):
+        self.open()
+        sid, _ = self.scan("mona_lisa")
+        self.ev.results()
+        for path in ("/api/event/results", "/api/event/photo/0", "/api/event/face/1", "/api/event/photo/0?size=full", "/results"):
+            self.assertEqual(self.ask("GET", path, sid=sid).status, 404, path)
 
     def test_leave_erases_the_guest(self):
         self.open()

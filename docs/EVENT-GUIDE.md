@@ -35,6 +35,10 @@ Tell the guests that face recognition is used, and let anyone say no. A face is 
 
 - Copy your new photos into the folder. Lqani reads them by itself, and guests see theirs after a moment.
 - The **Right now** box shows the guests connected, the selfies taken, and how many photos are ready.
+- **What each guest received** shows the time, the guest's face cut out of one of your photos, and the photos found for them. Selfies are never kept, so you can't see them. A guest who finishes leaves the list.
+- **Videos** in the folder are read too, after the photos. It can take several minutes for each one. Guests don't receive the whole video, which is too big to send: they receive up to 3 pictures from it, at the moments when they appear.
+- **Photos ready** shows every photo that guests can find, and how many guests received it. *No face* means that nobody can find that photo.
+- **Selfies without a result** says why some selfies failed, for example *no face found*.
 - Keep Lqani open. Stop the computer from sleeping when you close its lid.
 
 ## What the guest does
