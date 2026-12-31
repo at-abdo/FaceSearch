@@ -25,7 +25,7 @@ with open(os.path.join(HERE, "VERSION"), encoding="utf-8") as f:
 PBS = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-{}-apple-darwin-install_only_stripped.tar.gz"
 PYTHON = {"arm64": ("aarch64", "31560ea435133f1f81691492e56a84471e618ce242a835eb87e24c79c57c993c"),
           "x86_64": ("x86_64", "9e108fdb39f20ebcd1e618c3ece8d34e9b98731429e5f81729c867e94604b191")}
-MODULES = ("face_search.py", "engine.py", "analysis.py", "report.py", "updates.py", "watch.py", "mac_integration.py")
+MODULES = ("face_search.py", "engine.py", "analysis.py", "report.py", "updates.py", "watch.py", "events.py", "mac_integration.py")
 KIND = {"arm64": "AppleSilicon", "x86_64": "Intel"}
 OLDEST = "15.0"                                        # the oldest macOS that can open the app
 

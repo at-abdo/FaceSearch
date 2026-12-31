@@ -165,6 +165,30 @@ export interface Status extends Job {
   watch: { on: boolean; active: boolean; todo: number; processed: number };
   people: Job;
   dups: Job;
+  /** guests can reach their photos over the internet */
+  event?: boolean;
+}
+
+/** Event photos for guests (events.py). */
+export interface EventInfo {
+  on: boolean;
+  /** false: a test, on this computer only */
+  online: boolean;
+  name: string;
+  folder: string;
+  hours: number;
+  ends: number;
+  link: string | null;
+  /** page where the photographer allows the public address */
+  approve: string | null;
+  error: string | null;
+  tailscale: boolean;
+  photos: number;
+  todo: number;
+  now: number;
+  guests: number;
+  selfies: number;
+  downloads: number;
 }
 
 export interface AppState extends Status {
@@ -244,6 +268,11 @@ export class Api {
   state() { return this.req<AppState>('GET', 'state'); }
   status() { return this.req<Status>('GET', 'status'); }
   results() { return this.req<{ version: number; items: Item[] }>('GET', 'results'); }
+  event() { return this.req<EventInfo>('GET', 'event'); }
+  pickEventFolder() { return this.req<{ folder: string | null }>('POST', 'event/folder'); }
+  startEvent(e: { name: string; folder: string; hours: number; online: boolean }) { return this.req<EventInfo>('POST', 'event/start', e); }
+  stopEvent() { return this.req<EventInfo>('POST', 'event/stop'); }
+  renewEvent() { return this.req<EventInfo>('POST', 'event/renew'); }
   privacy() { return this.req<Privacy>('GET', 'privacy'); }
   /** left: folders where some face data may remain */
   eraseFaces() { return this.req<{ left: string[] }>('POST', 'privacy/erase'); }

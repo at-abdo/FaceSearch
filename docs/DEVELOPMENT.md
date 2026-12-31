@@ -10,6 +10,7 @@
 | `updates.py` | "New version available" notice (asks GitHub only if the user agreed) |
 | `report.py` | "Report a problem": keeps the last errors, without anything personal, and writes the report |
 | `watch.py` | Reads new photos in the background while the app is open |
+| `events.py`, `frontend/public/guest/` | Event photos: the separate server for the guests, and their page. Read [EVENT-SECURITY.md](EVENT-SECURITY.md) before you change them |
 | `win_integration.py` | Windows Start menu / Desktop shortcuts + Settings › Apps entry (portable version) |
 | `mac_integration.py` | Mac: the system's windows to choose files, and the app in `~/Applications` after a Homebrew install |
 | `frontend/` | Interface (Angular) |

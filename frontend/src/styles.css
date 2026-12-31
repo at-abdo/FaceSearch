@@ -869,6 +869,34 @@ ask-card .notice { margin: 0 0 22px; }
   font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; user-select: text;
 }
 
+/* ---------------------------------------------------------------- event photos */
+.ev-field { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 12px; font-weight: 600; font-size: 13.5px; }
+.ev-field input, .ev-field select {
+  height: 42px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-weight: 400;
+}
+.ev-field .btn { justify-content: flex-start; min-width: 0; font-weight: 400; }
+.ev-field .btn bdi, .ev-folder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.ev-actions a.btn { text-decoration: none; }
+.ev-state { padding: 3px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 700; background: var(--surface-2); color: var(--text-2); }
+.ev-state.live { background: var(--ok); color: #fff; }
+.rail button em.ev-dot { min-width: 10px; width: 10px; height: 10px; padding: 0; top: 6px; inset-inline-end: 14px; background: var(--ok); }
+.ev-print { text-align: center; }
+.ev-print h3 { justify-content: center; }
+.ev-print svg { width: min(280px, 100%); border-radius: 12px; border: 1px solid var(--border); }
+.ev-count { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 12px; }
+.ev-count div { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
+.ev-count dt { font-size: 12.5px; color: var(--muted); }
+.ev-count dd { margin: 0; font-size: 22px; font-weight: 700; }
+@media print {
+  body:has(.ev-print) * { visibility: hidden; }
+  body:has(.ev-print) .ev-print, body:has(.ev-print) .ev-print * { visibility: visible; color: #000; }
+  .ev-print { position: fixed; inset: 0; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; }
+  .ev-print h3 { font-size: 34px; }
+  .ev-print svg { width: 12cm; border: 0; }
+  .ev-print p { font-size: 22px; }
+}
+
 /* ---------------------------------------------------------------- web version */
 .btn.try { width: auto; max-width: 100%; height: auto; min-height: 46px; padding: 10px 20px; white-space: normal; }
 .empty .about-small { margin: 0; }

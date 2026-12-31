@@ -19,7 +19,8 @@ Details are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (every file, build, te
 1. `face_search.py` starts a small web server that only this computer can reach (`127.0.0.1`, port 47821, with a secret token) and opens the interface in an Edge/Chrome window.
 2. The interface (`frontend/`, Angular) talks to it through `/api/...`.
 3. `engine.py` finds the faces (OpenCV: YuNet, then SFace) and keeps the results in a hidden `.facesearch_cache.npz` in each folder, so the next search is fast.
-4. `analysis.py` compares faces, groups people and finds duplicates.
+4. `events.py` is a second, separate server for the guests of an event (QR code, selfie, only their photos). Tailscale Funnel makes it public while the event is open. See [docs/EVENT-GUIDE.md](docs/EVENT-GUIDE.md) (how to use it) and [docs/EVENT-SECURITY.md](docs/EVENT-SECURITY.md).
+5. `analysis.py` compares faces, groups people and finds duplicates.
 
 The **web version** is the same interface with `frontend/src/web/` in place of Python: same models and rules, all in the visitor's browser. See DEVELOPMENT.md.
 
@@ -42,13 +43,15 @@ The user's data (people, favorites, settings) is in:
 | A text | The English text in the screen, then its translation in `i18n.ts` (French) and `i18n-ar.ts` (Arabic). A test fails if one is missing |
 | Calls between the interface and Python | `frontend/src/app/api.ts` and `make_handler` in `face_search.py` |
 | The web version | `frontend/src/web/`, and the `api.web` conditions in the screens |
+| Event photos for guests | `events.py`, `frontend/public/guest/`, `event-page.ts` |
 | How strict the matching is | `analysis.py`, and `frontend/src/web/analysis.ts` with the same rules. Measure the accuracy again first (see DEVELOPMENT.md) |
 | Windows installer, Linux or Mac package | `packaging/` |
 | Automatic tests, build and release | `.github/workflows/` |
 
 ## Rules to keep
 
-- **Private and offline:** never send a photo, a face or a name anywhere. The only request is the update check, and only if the user agreed.
+- **Private and offline:** never send a photo, a face or a name anywhere. The only request is the update check, and only if the user agreed. The one exception is an event, opened by the photographer: each guest receives only their own photos.
+- **Never add anything to the guest server** (`events.py`) without a test in `tests/test_events.py` and a line in `docs/EVENT-SECURITY.md`. Selfies and guests' face data are never written to the disk.
 - **Delete means Recycle Bin or Trash**, never for good. The one exception is "Erase all face data", which removes only the app's own face data, after a confirmation.
 - **New face data** must also be erased by `erase_faces()`, shown on the Privacy page and tested in `tests/test_privacy.py`.
 - **Never tell users to turn off** Smart App Control (Windows) or Gatekeeper (Mac).
@@ -104,6 +107,7 @@ For anything newer, see the [releases](https://github.com/at-abdo/Lqani/releases
 
 ## Not done yet
 
+- Event photos: try with real phones (iPhone and Android) and at a real event, and measure the error rate at 0.50.
 - Try the Windows installer's update from Face Search 1.6.0 on a real PC.
 - The Windows files are not signed and the Mac app is not notarized: both cost money, so users see a warning the first time.
 - Check the name "Lqani" with the trademark offices (OMPIC, WIPO).
