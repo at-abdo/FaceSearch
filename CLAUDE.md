@@ -102,6 +102,7 @@ If a job says **cancelled**, GitHub probably had no free Mac: open the run and c
 | 1.6 | Mac version and Homebrew |
 | 1.6.1 | New name: Lqani |
 | 1.6.2 | Links to the renamed repository (published December 30, 2026) |
+| 1.7.0 | Web version, and event photos for guests (December 31, 2026) |
 
 For anything newer, see the [releases](https://github.com/at-abdo/Lqani/releases) or `git log`.
 
