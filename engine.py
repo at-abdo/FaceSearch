@@ -208,9 +208,23 @@ def _shrink(frame, side):
     return cv2.resize(frame, (max(1, int(w * k)), max(1, int(h * k))), interpolation=cv2.INTER_AREA) if k < 1 else frame
 
 
+def open_video(path):
+    """Windows: the graphics card decodes 4K videos about 10 times faster. Without one, the processor does it."""
+    if IS_WIN:
+        try:
+            cap = cv2.VideoCapture(path, cv2.CAP_FFMPEG, [cv2.CAP_PROP_HW_ACCELERATION, cv2.VIDEO_ACCELERATION_ANY])
+            if cap.isOpened() and cap.read()[0]:            # it can open a video, then fail to read it
+                cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                return cap
+            cap.release()
+        except cv2.error:
+            pass
+    return cv2.VideoCapture(path)
+
+
 def analyze_video(path, stop=None):
     with _video_slots:
-        cap = cv2.VideoCapture(path)
+        cap = open_video(path)
         try:
             if not cap.isOpened():
                 return Entry(taken=date_of(path))
@@ -259,7 +273,7 @@ def analyze_video(path, stop=None):
 
 def video_frame(path, t, max_side):
     """One frame of a video as a PIL image."""
-    cap = cv2.VideoCapture(path)
+    cap = open_video(path)
     try:
         ok, frame = False, None
         for at in dict.fromkeys((max(0.0, t), 0.0)):

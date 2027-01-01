@@ -1678,6 +1678,18 @@ def make_handler(app, token, port):
 
             # --- event: photos for the guests
             if parts[0] == "event":
+                if method == "GET" and len(parts) > 1:
+                    try:
+                        if parts[1:] == ["results"]:
+                            return self._json(app.event.results())
+                        if len(parts) == 3 and parts[1] in ("photo", "face") and parts[2].isascii() and parts[2].isdigit():
+                            full = q.get("size", [""])[0] == "full"
+                            data = (app.event.face_of(int(parts[2])) if parts[1] == "face"
+                                    else app.event.own_picture(int(parts[2]), "full" if full else "thumb"))
+                            return self._send(200, data, "image/jpeg", {"Cache-Control": "no-store"})
+                    except events.Refused:
+                        pass
+                    raise ApiError(404, "Unknown photo.")
                 if method == "POST":
                     if parts[1:] == ["start"]:
                         app.start_event(self._json_body())
