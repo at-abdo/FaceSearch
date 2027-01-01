@@ -366,6 +366,7 @@ class Events(unittest.TestCase):
     def test_photographer_sees_the_results_but_no_selfie(self):
         selfie = data_of(common.photo("rembrandt_1"))              # not one of the event's photos
         self.open()
+        self.ev.tune(0.45, 0)                                       # two self-portraits are less alike than two photos
         sid, _ = self.scan("rembrandt_1")
         lisa, _ = self.scan("mona_lisa")
         b = io.BytesIO()
@@ -393,30 +394,74 @@ class Events(unittest.TestCase):
         self.ev.stop()
         self.assertEqual(self.ev.results(), {"photos": [], "guests": [], "names": {}, "refused": {}})
 
+    def face(self, **like):
+        """A made-up face. me: how alike it is to the selfie. Each other letter: a direction of its own."""
+        v = np.zeros(128, np.float32)
+        for k, x in like.items():
+            v[0 if k == "me" else 1 + "abcdefgh".index(k)] = x
+        self.faces = getattr(self, "faces", 9) + 1                  # the rest is like no other face
+        v[self.faces] = max(0.0, 1 - float(v @ v)) ** 0.5
+        return v
+
+    def found(self, photos):
+        """The photos that a guest receives. photos: {name: [(face, width)]}"""
+        def entry(faces):
+            return E.Entry((1, 1), np.stack([f for f, _ in faces]), np.array([[0.1, 0.1, w, w] for _, w in faces], np.float32), w=100, h=100)
+        with self.ev.lock:
+            self.ev.photos, self.ev.table = {n: entry(f) for n, f in photos.items()}, None
+            g = events.Guest(self.face(me=1), 1)
+            self.ev._match(g)
+            return set(g.ids)
+
     def test_how_alike_a_face_must_be(self):
-        def face(selfie, first=0.0):                                # how alike it is to the selfie, and to the first photo
-            a = (first - selfie * 0.6) / 0.8 if first else 0.0      # the first photo: 0.6 like the selfie
-            v = np.zeros(128, np.float32)
-            v[0], v[1] = selfie, a
-            v[2] = max(0.0, 1 - selfie ** 2 - a ** 2) ** 0.5
-            return v
-        me = np.eye(1, 128, dtype=np.float32)[0]
-        first = np.zeros(128, np.float32)
-        first[:2] = 0.6, 0.8
         self.open()
-        for name, v, width, expected in (("clear", face(0.47), 0.1, True), ("stranger", face(0.43), 0.1, False),
-                                         ("small", face(0.47), 0.02, False), ("small but sure", face(0.54), 0.02, True),
-                                         ("like the first photo", face(0.33, 0.55), 0.1, True),
-                                         ("small, a bit like the first photo", face(0.33, 0.55), 0.02, False),
-                                         ("like the first photo, not like the selfie", face(0.1, 0.55), 0.1, False)):
-            def entry(e, w):
-                return E.Entry((1, 1), e[None], np.array([[0.1, 0.1, w, w]], np.float32), w=100, h=100)
-            with self.ev.lock:
-                self.ev.photos, self.ev.table = {"first": entry(first, 0.1), "other": entry(v, width)}, None
-                g = events.Guest(me, 1)
-                self.ev._match(g)
-            self.assertEqual("other" in g.ids, expected, name)
-            self.assertEqual(g.face[0], "first")
+        sure = {"one": [(self.face(me=0.62, a=0.78), 0.1)], "two": [(self.face(me=0.62, a=0.77), 0.1)]}
+        self.assertEqual(self.found(sure), {"one", "two"})
+        for name, v, width, expected in (("clear", self.face(me=0.57), 0.1, True), ("stranger", self.face(me=0.53), 0.1, False),
+                                         ("small", self.face(me=0.57), 0.02, False), ("small but sure", self.face(me=0.64), 0.02, True),
+                                         ("like the sure photos", self.face(me=0.42, a=0.5), 0.1, True),
+                                         ("small, a bit like the sure photos", self.face(me=0.42, a=0.46), 0.02, False),
+                                         ("like the sure photos, not like the selfie", self.face(me=0.3, a=0.8), 0.1, False)):
+            self.assertEqual("other" in self.found({**sure, "other": [(v, width)]}), expected, name)
+
+    def test_one_mistake_doesnt_bring_all_the_photos_of_someone_else(self):
+        """A stranger who looks like the guest in one photo: their other photos must not follow."""
+        self.open()
+        stranger = {f"s{i}": [(self.face(me=0.42, a=0.9), 0.1)] for i in range(5)}
+        self.assertEqual(self.found({"mistake": [(self.face(me=0.6, a=0.79), 0.1)], **stranger}), {"mistake"})
+
+    def test_person_beside_the_guest_is_not_the_guest(self):
+        self.open()
+        beside = (self.face(me=0.42, a=0.6, b=0.68), 0.1)
+        guest = {"one": [(self.face(me=0.62, a=0.78), 0.1), beside], "two": [(self.face(me=0.62, a=0.77), 0.1)]}
+        other = {"other": [(self.face(me=0.42, a=0.6, b=0.66), 0.1)]}
+        self.assertEqual(self.found({**guest, **other}), {"one", "two"})
+        guest["one"].pop()                                          # without that person, it would be accepted
+        self.assertEqual(self.found({**guest, **other}), {"one", "two", "other"})
+
+    def test_photographer_chooses_how_strict_it_is(self):
+        self.open()
+        photos = {"big": [(self.face(me=0.6), 0.1)], "small": [(self.face(me=0.66), 0.03)]}
+        for match, face, expected in ((0.55, 0, {"big", "small"}), (0.55, 0.04, {"big"}), (0.65, 0, set()), (0.45, 0.12, set())):
+            self.ev.tune(match, face)
+            self.assertEqual(self.found(photos), expected, (match, face))
+        for bad in ((0.3, 0), (0.9, 0), ("0.5", 0), (None, None), (float("nan"), 0), (0.55, 0.05), (True, 0)):
+            self.assertRaises(ValueError, self.ev.tune, *bad)
+        self.assertEqual((self.ev.match, self.ev.face), (0.45, 0.12))
+        again = events.Event(self.app, self.ev.file, WEB)           # kept for the next event
+        self.assertEqual((again.match, again.face), (0.45, 0.12))
+
+    def test_stricter_setting_takes_photos_back_from_guests_already_here(self):
+        self.open()
+        sid, ids = self.scan("mona_lisa")
+        self.assertTrue(ids)
+        self.ev.tune(0.55, 0)
+        self.assertEqual({p["id"] for p in self.ev.photos_of(sid)}, set(ids))
+        with mock.patch.object(events, "MATCH_MAX", 1.1):           # so strict that nothing is alike enough
+            self.ev.tune(1.05, 0)
+        self.assertEqual(self.ev.photos_of(sid), [])
+        self.assertEqual(self.ask("GET", f"/photo/{list(ids)[0]}/full", sid=sid).status, 404)
+        self.assertIn(self.ask("POST", "/api/event/tune", b"{}", sid=sid).status, (403, 404, 405))
 
     def test_videos_give_pictures_of_the_right_person_only(self):
         p = os.path.join(self.album, "clip.mp4")

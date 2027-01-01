@@ -28,7 +28,9 @@ Each line is checked by [`tests/test_events.py`](../tests/test_events.py) before
 
 | Protection | Test |
 |---|---|
-| A guest gets only the photos they are in | `test_each_guest_gets_only_their_photos`, `test_someone_who_is_in_no_photo_sees_nothing`, `test_how_alike_a_face_must_be` |
+| A guest gets only the photos they are in | `test_each_guest_gets_only_their_photos`, `test_someone_who_is_in_no_photo_sees_nothing`, `test_how_alike_a_face_must_be`, `test_person_beside_the_guest_is_not_the_guest` |
+| One wrong match doesn't bring all the photos of that person | `test_one_mistake_doesnt_bring_all_the_photos_of_someone_else` |
+| A stricter setting takes photos back at once, and only the photographer can change it | `test_photographer_chooses_how_strict_it_is`, `test_stricter_setting_takes_photos_back_from_guests_already_here` |
 | From a video, a guest gets only pictures of the moments when they appear, never the video | `test_videos_give_pictures_of_the_right_person_only` |
 | A guest can't open another guest's photo, even with its address | `test_photo_of_another_guest_is_refused`, `test_a_request_hidden_in_another` |
 | A photo replaced by another one with the same name is not sent to the wrong guest | `test_photo_replaced_by_someone_else` |
@@ -60,7 +62,17 @@ python -m unittest discover -s tests -p "test_events.py"
 
 - **Someone else's picture.** A person who has the QR code can show a photo of somebody and see that person's photos. The page asks for the camera, but no web page can be sure that a live person is in front of it. Give the QR code only to guests.
 - **The photographer sees the results.** While the event is open, they see which photos each guest received, and a face cut out of their own photo. The guest page says it before the selfie. A guest who finishes leaves the list, and closing the event erases it.
-- **Mistakes.** Face recognition can confuse people, above all close relatives and children. Events are stricter than normal searches: a face must be 0.45 like the selfie (0.52 if it is small, or in a video) or look very much like a face already recognized for sure. On two private albums (142 photos, using faces of the photos in place of selfies), this found about 92% of a person's photos, against 81 to 89% with the first version. The normal search setting (0.40) found more, but showed clearly more photos of other people, so events don't use it. Real selfies have not been measured, and a guest can still receive a photo of someone else.
+- **Mistakes.** Face recognition can confuse people, above all close relatives and children. Events are stricter than normal searches. The photographer chooses how strict, from 0.45 to 0.70 (normally 0.55), and can leave small faces out. Measured on private albums, using faces of the photos in place of selfies:
+
+  | Album | Setting | Photos of the person found | Photos without them, per guest |
+  |---|---|---|---|
+  | 2,287 photos and videos | 0.50 | 69% | 0.8 |
+  | | **0.55** | 67% | 0.4 |
+  | | 0.60 | 60% | 0.2 |
+  | | 0.65 | 38% | 0.03 |
+  | 112 photos | **0.55** | 84% | 0 |
+
+  An earlier rule (0.45, never in a release) looked good on small albums, but gave about 55 photos of other people to each guest in the big one: one wrong match brought all the photos of that person. Now a face that is not enough like the selfie must look like two photos already recognized for sure, and not like the people beside the guest in them. Real selfies have not been measured, and a guest can still receive a photo of someone else.
 - **Group photos.** Everyone in a photo is visible to each guest who is in it.
 - **Saved photos.** Once a guest saves a photo, closing the event doesn't take it back.
 - **The photographer's computer.** Anyone who can use it can open the photos.
