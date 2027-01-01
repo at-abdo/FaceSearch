@@ -30,12 +30,14 @@ from PIL import Image
 import engine as E
 
 PORT = 47831
-# How alike a face and the selfie must be. Small faces, and faces of videos, are easier to confuse: ask for more.
-MATCH, MATCH_SMALL = 0.45, 0.52
-SMALL = 0.04                    # of the width of the photo
-SURE = 0.50                     # such a big face is the guest. Faces that look like it are the guest too:
-NEAR, NEAR_SMALL = 0.52, 0.58   # two photos of a party are more alike than a photo and a selfie...
-NEAR_SELFIE = 0.25              # ...but the selfie must not disagree
+# How alike a face and the selfie must be. The photographer can change it, between the last two numbers.
+# Measure again before you change these numbers, in a big folder too: see docs/EVENT-SECURITY.md.
+MATCH, MATCH_MIN, MATCH_MAX = 0.55, 0.45, 0.70
+SMALL, HARDER = 0.04, 0.07      # faces under 4% of the photo's width, and faces of videos, are easier to confuse: ask for more
+SURE = 0.58                     # such a big face is the guest. A face that looks like two of them is the guest too:
+NEAR = 0.58                     # two photos of a party are more alike than a photo and a selfie...
+NEAR_SELFIE, BELOW = 0.38, 0.17  # ...but the selfie must not disagree: at least 0.38, and at most 0.17 under the setting
+FACES = (0, 0.04, 0.07, 0.12)   # the smallest face that counts, chosen by the photographer: part of the photo's width
 MOMENTS, APART = 3, 5           # pictures taken from one video for a guest, and seconds between them
 MIN_SELFIE_FACE = 0.15          # the face must fill this part of the selfie's width
 OTHER_FACE = 0.35               # a second face this big (compared with the first) -> "one person only"
@@ -186,6 +188,11 @@ class Event:
         self.name = d["name"] if isinstance(d.get("name"), str) else ""
         self.folder = d["folder"] if isinstance(d.get("folder"), str) else ""
         self.hours = d["hours"] if d.get("hours") in HOURS else 24
+        self.match, self.face = MATCH, FACES[0]
+        try:
+            self._set(d.get("match", MATCH), d.get("face", FACES[0]))
+        except ValueError:
+            pass
 
     def _forget(self):
         self.guests = {}
@@ -204,10 +211,24 @@ class Event:
         try:
             os.makedirs(os.path.dirname(self.file), exist_ok=True)
             with open(self.file + ".tmp", "w", encoding="utf-8") as f:
-                json.dump({"key": self.key, "name": self.name, "folder": self.folder, "hours": self.hours}, f)
+                json.dump({"key": self.key, "name": self.name, "folder": self.folder, "hours": self.hours,
+                           "match": self.match, "face": self.face}, f)
             os.replace(self.file + ".tmp", self.file)
         except OSError:
             pass
+
+    def _set(self, match, face):
+        if (isinstance(match, bool) or not isinstance(match, (int, float)) or not MATCH_MIN <= match <= MATCH_MAX
+                or isinstance(face, bool) or face not in FACES):
+            raise ValueError("Bad request.")
+        self.match, self.face = round(float(match), 2), face
+
+    def tune(self, match, face):
+        """How strict the matching is. Guests who are already here lose or receive photos at once."""
+        with self.lock:
+            self._set(match, face)
+            self.table = None                               # compare everyone again
+            self._save()
 
     @property
     def on(self):
@@ -220,7 +241,7 @@ class Event:
             base = f"http://127.0.0.1:{self.server.server_address[1]}" if self.on and not self.online else t.url if t else None
             job = self.job
             return {"on": self.on, "online": self.online, "name": self.name, "folder": self.folder, "hours": self.hours,
-                    "ends": self.ends, "link": f"{base}/#{self.key}" if base else None,
+                    "match": self.match, "face": self.face, "normal": MATCH, "faces": FACES, "ends": self.ends, "link": f"{base}/#{self.key}" if base else None,
                     "approve": t.approve if t else None, "error": t.error if t else None,
                     "tailscale": bool(find_tailscale()), "photos": len(self.photos) - len(self.films),
                     "videos": len(self.films), "videosTodo": self.films_todo,
@@ -383,12 +404,13 @@ class Event:
                 self.films_todo = 0
 
     def _faces(self):
-        """Every face of the event: (numbers, (photo, place in the photo) of each, is it hard to recognize?)"""
+        """Every face of the event: (numbers, (photo, place in the photo) of each, is it hard to recognize?, is it big enough?)"""
         if self.table is None:
             some = [(p, e) for p, e in self.photos.items() if len(e.embs)]
             self.table = (np.concatenate([e.embs for _, e in some]) if some else E.EMPTY_EMB,
                           [(p, i) for p, e in some for i in range(len(e.embs))],
-                          np.concatenate([(e.boxes[:, 2] < SMALL) | bool(len(e.times)) for _, e in some]) if some else np.zeros(0, bool))
+                          np.concatenate([(e.boxes[:, 2] < SMALL) | bool(len(e.times)) for _, e in some]) if some else np.zeros(0, bool),
+                          np.concatenate([e.boxes[:, 2] >= self.face for _, e in some]) if some else np.zeros(0, bool))
         return self.table
 
     def _match(self, guest):
@@ -396,17 +418,24 @@ class Event:
         table = self._faces()
         if guest.table is table:
             return guest.result
-        embs, owner, small = table
+        embs, owner, small, counts = table
         score = embs @ guest.feat
-        good = score >= np.where(small, MATCH_SMALL, MATCH)
+        more = np.where(small, HARDER, 0)
+        good = score >= self.match + more
         sure = {}                                           # photo -> its face that looks the most like the guest
-        for i in np.nonzero((score >= SURE) & ~small)[0]:
+        for i in np.nonzero((score >= max(SURE, self.match)) & ~small & counts)[0]:
             if owner[i][0] not in sure or score[i] > score[sure[owner[i][0]]]:
                 sure[owner[i][0]] = i
-        if sure:
+        if len(sure) > 1:                                   # one photo is not enough: if it is a mistake, it brings many others
             best = sorted(sure.values(), key=lambda i: -score[i])[:50]
-            near = (embs @ embs[best].T).max(axis=1)
-            good |= (near >= np.where(small, NEAR_SMALL, NEAR)) & (score >= NEAR_SELFIE)
+            near = np.sort(embs @ embs[best].T, axis=1)
+            also = (near[:, -2] >= max(NEAR, self.match) + more) & (score >= max(NEAR_SELFIE, self.match - BELOW))
+            beside = {owner[i][0] for i in best}            # the other people in these photos are not the guest
+            others = [i for i, (p, _) in enumerate(owner) if p in beside and score[i] < self.match]
+            if others:
+                also &= (embs @ embs[others].T).max(axis=1) < near[:, -1]
+            good |= also
+        good &= counts
         faces = {}                                          # photo -> [(score, place in the photo)], the best first
         for i in np.nonzero(good)[0]:
             faces.setdefault(owner[i][0], []).append((float(score[i]), owner[i][1]))

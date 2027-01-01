@@ -1697,6 +1697,12 @@ def make_handler(app, token, port):
                         app.event.stop()
                     elif parts[1:] == ["renew"]:
                         app.event.renew()
+                    elif parts[1:] == ["tune"]:
+                        b = self._json_body()
+                        try:
+                            app.event.tune(b.get("match"), b.get("face"))
+                        except ValueError as e:
+                            raise ApiError(400, str(e))
                     elif parts[1:] == ["folder"]:
                         return self._json({"folder": app.ask_dialog("folder", title="folder")})
                     else:

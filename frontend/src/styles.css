@@ -874,6 +874,8 @@ ask-card .notice { margin: 0 0 22px; }
 .ev-field input, .ev-field select {
   height: 42px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-weight: 400;
 }
+.ev-range { display: flex; align-items: center; gap: 10px; font-weight: 400; }
+.ev-field .ev-range input { flex: 1; min-width: 0; padding: 0; border: 0; height: 6px; }
 .ev-field .btn { justify-content: flex-start; min-width: 0; font-weight: 400; }
 .ev-field .btn bdi, .ev-folder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }

@@ -93,6 +93,21 @@ import { Icon } from './icon';
         </section>
       }
       <section class="about-card">
+        <h3><app-icon name="settings" [size]="18" /> {{ a.t('How strict the matching is') }}</h3>
+        <label class="ev-field">{{ a.t('Likeness with the selfie') }}: {{ a.num(match()) }}%
+          <span class="ev-range"><small>{{ a.t('Loose') }}</small>
+            <input type="range" min="45" max="70" step="1" [value]="match()" (input)="match.set(+$any($event.target).value)" (change)="tune()" />
+            <small>{{ a.t('Strict') }}</small></span></label>
+        <p class="about-small">{{ a.t('A guest received photos of someone else? Move it towards “Strict”. Photos are missing? Move it towards “Loose”.') }}</p>
+        <label class="ev-field">{{ a.t('Faces to look at') }}
+          <select (change)="tune(+$any($event.target).value)">
+            @for (f of e.faces; track f; let i = $index) { <option [value]="f" [selected]="f === e.face">{{ a.t(sizes[i]) }}</option> }
+          </select></label>
+        <p class="about-small">{{ a.t('Small and distant faces are confused more easily. Without them, guests see fewer wrong photos, but not the photos where they are far away.') }}</p>
+        @if (e.on) { <p class="about-small">{{ a.t('Changes apply at once, also to the guests already here. Their page follows within half a minute.') }}</p> }
+        @if (match() !== percent(e.normal) || e.face !== e.faces[0]) { <button class="link small" (click)="match.set(percent(e.normal)); tune(e.faces[0])">{{ a.t('Back to the normal setting') }}</button> }
+      </section>
+      <section class="about-card">
         <h3><app-icon name="shield" [size]="18" /> {{ a.t('How guests are protected') }}</h3>
         <ul>
           <li>{{ a.t('Photos stay on this computer. A guest receives only the photos where their face is recognized.') }}</li>
@@ -169,6 +184,8 @@ export class EventPage implements OnDestroy {
   protected readonly name = signal('');
   protected readonly folder = signal('');
   protected readonly hours = signal(24);
+  protected readonly match = signal(55);
+  protected readonly sizes = ['All faces', 'Not the very small faces', 'Medium and big faces', 'Big faces only'];
   protected readonly ready = computed(() => !!this.name().trim() && !!this.folder());
   protected readonly when = computed(() => new Date(this.info()!.ends * 1000).toLocaleString(this.app().api.lang, { dateStyle: 'medium', timeStyle: 'short' }));
   private readonly link = computed(() => this.info()?.link ?? '');
@@ -206,6 +223,7 @@ export class EventPage implements OnDestroy {
         this.name.set(e.name);
         this.folder.set(e.folder || this.app().folders()[0] || '');
         this.hours.set(e.hours);
+        this.match.set(this.percent(e.match));
       }
     } catch (e) {
       if (first) this.app().fail(e);
@@ -235,6 +253,11 @@ export class EventPage implements OnDestroy {
     } catch (e) {
       this.app().fail(e);
     }
+  }
+  protected percent(x: number) { return Math.round(x * 100); }
+  protected async tune(face = this.info()!.face) {
+    await this.run(() => this.app().api.tuneEvent(this.match() / 100, face));
+    this.load();
   }
   protected start(online: boolean) { this.run(() => this.app().api.startEvent({ name: this.name(), folder: this.folder(), hours: this.hours(), online })); }
   protected stop() { this.run(() => this.app().api.stopEvent()); }

@@ -39,6 +39,10 @@ Tell the guests that face recognition is used, and let anyone say no. A face is 
 - **Videos** in the folder are read too, after the photos. It can take several minutes for each one. Guests don't receive the whole video, which is too big to send: they receive up to 3 pictures from it, at the moments when they appear.
 - **Photos ready** shows every photo that guests can find, and how many guests received it. *No face* means that nobody can find that photo.
 - **Selfies without a result** says why some selfies failed, for example *no face found*.
+- **How strict the matching is** has two settings. You can change them while the event is open:
+  - **Likeness with the selfie**, normally 55%. If a guest received photos of someone else, move it towards *Strict* (60 or 65%). If photos are missing, move it towards *Loose*.
+  - **Faces to look at**, normally all. *Medium and big faces* makes fewer mistakes, but guests no longer see the photos where they are far away.
+- Try it before the event: take a few selfies, and look at **What each guest received**.
 - Keep Lqani open. Stop the computer from sleeping when you close its lid.
 
 ## What the guest does

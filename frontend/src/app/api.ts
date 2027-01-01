@@ -177,6 +177,12 @@ export interface EventInfo {
   name: string;
   folder: string;
   hours: number;
+  /** how alike a face and the selfie must be, and its normal value */
+  match: number;
+  normal: number;
+  /** the smallest face that counts (part of the photo's width), and the possible values */
+  face: number;
+  faces: number[];
   ends: number;
   link: string | null;
   /** page where the photographer allows the public address */
@@ -282,6 +288,7 @@ export class Api {
   event() { return this.req<EventInfo>('GET', 'event'); }
   pickEventFolder() { return this.req<{ folder: string | null }>('POST', 'event/folder'); }
   startEvent(e: { name: string; folder: string; hours: number; online: boolean }) { return this.req<EventInfo>('POST', 'event/start', e); }
+  tuneEvent(match: number, face: number) { return this.req<EventInfo>('POST', 'event/tune', { match, face }); }
   stopEvent() { return this.req<EventInfo>('POST', 'event/stop'); }
   eventResults() { return this.req<EventResults>('GET', 'event/results'); }
   eventPhotoUrl(id: number, size: 'thumb' | 'full' = 'thumb') { return `/api/event/photo/${id}?size=${size}&t=${this.token}`; }
